@@ -1,29 +1,30 @@
 # FinAgent Architecture
 
-## System Overview (Phase 1 + Phase 2)
+## System Overview (Phase 1 → Phase 3)
 
 ```text
-  PC / Phone React UI (Vite + TS)
+  PC / Phone React UI (Vite + TS + JARVIS Voice Orb)
         │
-        ├── REST Forms ──────────────┐
-        │                            ▼
-        └── Agent Chat (/agent/chat) ──► Orchestrator (app/agents/orchestrator.py)
-                                            │
-                                            ├── 1. IntakeAgent (Gemini Function Calling / Mock NLP)
-                                            │      └─ Picks typed tool + structured args
-                                            │
-                                            ├── 2. FinanceTools (app/tools/finance_tools.py)
-                                            │      └─ Calls deterministic ledger_service.py
-                                            │         (Integer paise + Immutable LedgerEntry)
-                                            │
-                                            └── 3. GuardAgent (app/agents/guard_agent.py)
-                                                   ├─ LOW / EMPTY bucket warnings
-                                                   └─ HITL PendingOverflow checkpoint
+        ├── REST Forms (/buckets, /cash, /expenses, /insights) ──┐
+        │                                                        ▼
+        └── Voice & Chat (/agent/chat, /agent/voice) ──► Orchestrator (app/agents/orchestrator.py)
+                                                            │
+                                                            ├── 1. IntakeAgent / VoiceIntakeAgent
+                                                            │      └─ Maps text or audio -> typed tool
+                                                            │
+                                                            ├── 2. FinanceTools (app/tools/finance_tools.py)
+                                                            │      ├─ ledger_service.py (Integer paise + Reversals)
+                                                            │      ├─ cash_service.py (CashLots + FIFO)
+                                                            │      └─ coach_agent.py (Analytics + PatternMemory)
+                                                            │
+                                                            └── 3. GuardAgent (app/agents/guard_agent.py)
+                                                                   ├─ LOW / EMPTY bucket warnings
+                                                                   └─ HITL PendingOverflow checkpoint
 ```
 
 ## Key Architectural Boundaries
 
-1. **No LLM Arithmetic**: LLMs classify descriptions, map bucket names, and choose tools. All balances live in SQL (`BigInteger` paise) and mutate only via `app/services/ledger_service.py`.
-2. **Typed Tool Contract**: `app/tools/finance_tools.py` exposes strict parameter schemas both for Google Gemini (`FunctionDeclaration`) and offline mock execution.
-3. **Interruptible HITL Checkpoints**: When an expense exceeds its bucket balance, `record_expense` writes an `AWAITING_FALLBACK` row (`PendingOverflow`). Neither the UI nor the AI agent ever guesses or silently drains protected buckets (`Parents`, `Mutual Funds`, `Ring for GF`).
-4. **Traceable Execution**: Every `/api/v1/agent/chat` response returns `tool_traces` showing each agent hop, tool arguments, and latency in milliseconds.
+1. **No LLM Arithmetic**: LLMs classify descriptions, map bucket names, and synthesize verified figures. All balances live in SQL (`BigInteger` paise) and mutate only via `ledger_service.py` and `cash_service.py`.
+2. **Dual-Axis Tracking**: Physical cash (`CashLot`) is tracked independently from bank salary buckets while preserving category tags for analytics.
+3. **Hybrid Analytics + Semantic Memory (Phase 3)**: Deterministic SQL detects weekend spikes, recurring leaks, and goal pace (`analytics_service.py`), while `PatternMemory` (`pattern_store.py`) indexes committed expenses for cosine similarity recall.
+4. **Compensating Reversals**: Mistakes never delete history—`revert_expense` writes immutable `REVERSAL` entries across all touched buckets or cash lots and removes the reverted expense from pattern memory.

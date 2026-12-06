@@ -216,6 +216,26 @@ def apply_guardrails(
             ledger_changed=True,
         )
 
+    if tool_name == "get_coaching_insights":
+        return AgentChatResponse(
+            reply=str(tool_result.get("reply", "Spending insights ready.")),
+            intent="coaching_advice",
+            mode_used=mode_used,  # type: ignore[arg-type]
+            action_status="INFO",
+            tool_traces=traces,
+            ledger_changed=False,
+        )
+
+    if tool_name == "search_spending_memory":
+        return AgentChatResponse(
+            reply=str(tool_result.get("reply", "Memory search complete.")),
+            intent="query_status",
+            mode_used=mode_used,  # type: ignore[arg-type]
+            action_status="INFO",
+            tool_traces=traces,
+            ledger_changed=False,
+        )
+
     return AgentChatResponse(
         reply=direct_reply or "Done.",
         intent=intent,  # type: ignore[arg-type]

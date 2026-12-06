@@ -196,6 +196,41 @@ def plan_action_mock(
                 arguments={"source": source, "total_rupees": amt},
             )
 
+    # 2.5 Coaching & pattern learning advice intent
+    if any(
+        kw in lower
+        for kw in [
+            "overspend",
+            "improve",
+            "advice",
+            "coach",
+            "pattern",
+            "habit",
+            "careful",
+            "save more",
+            "on track",
+            "pace",
+            "leak",
+            "insight",
+        ]
+    ):
+        return PlannedToolCall(
+            intent="coaching_advice",
+            tool_name="get_coaching_insights",
+            arguments={"question": text, "period_days": 30},
+        )
+
+    # 2.6 Semantic spending memory recall
+    if any(
+        kw in lower
+        for kw in ["what did i spend on", "remember", "recall", "history for", "search spending"]
+    ):
+        return PlannedToolCall(
+            intent="query_status",
+            tool_name="search_spending_memory",
+            arguments={"query": text},
+        )
+
     # 3. Query / status / summary intent
     if any(
         kw in lower
@@ -312,6 +347,8 @@ def _extract_gemini_plan(
         "receive_cash": "receive_cash",
         "resolve_overflow": "resolve_overflow",
         "revert_expense": "revert_expense",
+        "get_coaching_insights": "coaching_advice",
+        "search_spending_memory": "query_status",
         "list_buckets": "query_status",
         "list_cash_lots": "query_status",
         "get_spending_snapshot": "query_status",

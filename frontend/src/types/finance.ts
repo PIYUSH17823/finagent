@@ -175,6 +175,7 @@ export interface AgentChatResponse {
     | "receive_cash"
     | "resolve_overflow"
     | "revert_expense"
+    | "coaching_advice"
     | "query_status"
     | "general_help";
   mode_used: "mock" | "gemini";
@@ -193,4 +194,61 @@ export interface AgentStatus {
   voice_capable?: boolean;
   agents: string[];
   tools: string[];
+}
+
+export interface MerchantLeak {
+  merchant_or_item: string;
+  tx_count: number;
+  total_spent_rupees: number;
+  avg_ticket_rupees: number;
+  primary_category: string;
+}
+
+export interface BucketRunway {
+  bucket_id: string;
+  bucket_name: string;
+  balance_rupees: number;
+  daily_burn_rupees: number;
+  estimated_days_left: number | null;
+  status: "HEALTHY" | "WATCH" | "CRITICAL";
+}
+
+export interface GoalPace {
+  bucket_id: string;
+  goal_name: string;
+  saved_rupees: number;
+  target_rupees: number;
+  progress_pct: number;
+  months_left: number | null;
+  required_monthly_rupees: number | null;
+  status: "ON_TRACK" | "BEHIND" | "ACHIEVED" | "NO_DEADLINE";
+}
+
+export interface CoachingTip {
+  severity: "alert" | "tip" | "win";
+  title: string;
+  detail: string;
+  potential_monthly_savings_rupees: number | null;
+}
+
+export interface MemoryMatch {
+  id: string;
+  memory_type: string;
+  content: string;
+  similarity: number;
+  metadata: Record<string, unknown>;
+}
+
+export interface CoachingReport {
+  headline: string;
+  period_days: number;
+  total_spent_rupees: number;
+  weekday_avg_rupees: number;
+  weekend_avg_rupees: number;
+  weekend_spike_ratio: number;
+  merchant_leaks: MerchantLeak[];
+  bucket_runways: BucketRunway[];
+  goal_paces: GoalPace[];
+  recommendations: CoachingTip[];
+  memory_count: number;
 }

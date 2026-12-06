@@ -347,6 +347,10 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
         db.refresh(expense)
         db.refresh(bucket)
 
+        from app.memory import pattern_store
+
+        pattern_store.index_expense_memory(db, expense, bucket.name)
+
         warning = _build_warning(bucket)
         warnings = [warning] if warning else []
         message = (
@@ -572,6 +576,9 @@ def resolve_overflow(
             warnings.append(w)
 
     db.refresh(expense)
+    from app.memory import pattern_store
+
+    pattern_store.index_expense_memory(db, expense, primary_bucket.name)
     all_buckets = list_buckets(db)
     fb_names = ", ".join(f"{b.name} ({format_inr(p)})" for b, p in fallback_pairs)
     return ResolveOverflowResponse(
@@ -659,6 +666,9 @@ def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
     expense.status = ExpenseStatus.REVERSED
     db.commit()
     db.refresh(expense)
+    from app.memory import pattern_store
+
+    pattern_store.remove_expense_memory(db, expense.id)
     all_buckets = list_buckets(db)
     restored_summary = ", ".join(restored_parts)
     return RevertExpenseResponse(

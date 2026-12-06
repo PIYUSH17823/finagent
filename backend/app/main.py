@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import agent, buckets, cash, dashboard, expenses, income
+from app.api.routes import agent, buckets, cash, dashboard, expenses, income, insights
 from app.core.config import get_settings
 from app.core.database import SessionLocal, init_db
 from app.services.seed_service import seed_default_buckets
@@ -40,6 +40,7 @@ app.include_router(cash.router, prefix="/api/v1")
 app.include_router(income.router, prefix="/api/v1")
 app.include_router(expenses.router, prefix="/api/v1")
 app.include_router(agent.router, prefix="/api/v1")
+app.include_router(insights.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["System"])

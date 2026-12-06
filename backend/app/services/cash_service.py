@@ -212,6 +212,10 @@ def record_cash_expense(
     db.commit()
     db.refresh(expense)
 
+    from app.memory import pattern_store
+
+    pattern_store.index_expense_memory(db, expense, category_bucket.name)
+
     source_label = ", ".join(l.source for l, _ in deductions)
     message = (
         f"Paid {format_inr(amount_paise)} in cash for '{expense.description}' "
@@ -278,6 +282,10 @@ def revert_cash_expense(
     expense.status = ExpenseStatus.REVERSED
     db.commit()
     db.refresh(expense)
+
+    from app.memory import pattern_store
+
+    pattern_store.remove_expense_memory(db, expense.id)
 
     return RevertExpenseResponse(
         status="REVERSED",

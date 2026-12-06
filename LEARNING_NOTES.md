@@ -38,3 +38,14 @@
 ### 5. Dual-Axis Ledger: Cash Lots vs. Category Buckets
 - Physical cash received from someone (e.g. `CashLot` from `"Rahul"` or `"Dad"`) is tracked separately from bank/UPI salary buckets via [`cash_service.py`](backend/app/services/cash_service.py) and `CashLedgerEntry`.
 - When you spend cash (`payment_mode="cash"`), the system deducts from the named `CashLot` (or oldest-first FIFO), leaves your bank buckets intact, tags the category (`Fuel`, `Normal Expense`) for charts/Phase 3 analytics, and supports full compensating `REVERSAL` entries if undone.
+
+---
+
+## Phase 3: Behavioral Pattern Learning, Semantic Memory & `CoachAgent`
+
+### 1. Grounded Analytics + RAG (Why Never Ask an LLM to "Look at Raw Rows")
+- Asking an LLM to average 100 transactions causes math hallucinations. Instead, [`analytics_service.py`](backend/app/services/analytics_service.py) deterministically computes weekday vs. weekend spend ratios, recurring merchant leaks, bucket runway days, and required monthly savings pace (`Ring for GF`), and passes **verified JSON facts** to `CoachAgent`.
+
+### 2. Semantic Pattern Memory (`PatternMemory` + Embeddings)
+- Every committed expense is automatically embedded into [`pattern_store.py`](backend/app/memory/pattern_store.py) (Gemini `text-embedding-004` in live mode; deterministic 128-dim hashed token+3-gram vector offline).
+- Reverted mistakes automatically remove their `PatternMemory` row so rolled-back entries never distort your learned habits.

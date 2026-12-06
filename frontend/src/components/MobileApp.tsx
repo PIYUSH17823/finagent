@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   AlertTriangle,
   Bot,
+  Brain,
   Eye,
   EyeOff,
   History,
@@ -31,8 +32,9 @@ import { IncomeAndTransferPanel } from "./ActionDrawers";
 import { AgentChatPanel } from "./AgentChatPanel";
 import { CashWalletSection } from "./CashWalletSection";
 import { DailySpendChart } from "./DailySpendChart";
+import { InsightsPanel } from "./InsightsPanel";
 
-type MobileTab = "home" | "agent" | "buckets" | "allocate" | "history";
+type MobileTab = "home" | "agent" | "insights" | "buckets" | "allocate" | "history";
 
 interface MobileAppProps {
   summary: DashboardSummary;
@@ -151,11 +153,19 @@ export function MobileApp({
 
         <div style={{ display: "flex", gap: 6 }}>
           <button
+            className={`btn ${tab === "insights" ? "btn-primary" : "btn-secondary"}`}
+            style={{ padding: "6px 9px", fontSize: 12 }}
+            onClick={() => setTab(tab === "insights" ? "home" : "insights")}
+            title="Coach & Pattern Insights"
+          >
+            <Brain size={13} /> Coach
+          </button>
+          <button
             className={`btn ${tab === "agent" ? "btn-primary" : "btn-emerald"}`}
             style={{ padding: "6px 10px", fontSize: 12 }}
             onClick={() => setTab(tab === "agent" ? "home" : "agent")}
           >
-            <Bot size={13} /> Ask AI
+            <Bot size={13} /> AI
           </button>
           <button
             className="btn btn-secondary"
@@ -437,6 +447,13 @@ export function MobileApp({
             onRevertExpense={onRevertExpense}
             compact
             autoStartVoiceSignal={voiceSignal}
+          />
+        )}
+
+        {tab === "insights" && (
+          <InsightsPanel
+            privacyMode={privacyMode}
+            onAskCoach={() => setTab("agent")}
           />
         )}
 

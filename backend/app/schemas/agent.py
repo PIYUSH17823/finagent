@@ -27,6 +27,7 @@ class AgentChatResponse(BaseModel):
         "receive_cash",
         "resolve_overflow",
         "revert_expense",
+        "coaching_advice",
         "query_status",
         "general_help",
     ]

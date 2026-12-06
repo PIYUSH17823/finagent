@@ -317,6 +317,22 @@ def revert_expense_tool(
     }
 
 
+def get_coaching_insights_tool(
+    db: Session, question: str = "Where can I save more?", period_days: int = 30
+) -> dict[str, Any]:
+    """Run CoachAgent behavioral analysis over spending patterns and goals."""
+    from app.agents import coach_agent
+
+    return coach_agent.generate_coaching_reply(db, question, period_days=period_days)
+
+
+def search_spending_memory_tool(db: Session, query: str) -> dict[str, Any]:
+    """Recall past expenses or coaching notes via semantic pattern memory."""
+    from app.agents import coach_agent
+
+    return coach_agent.search_memory_for_agent(db, query)
+
+
 GEMINI_TOOL_DECLARATIONS = types.Tool(
     function_declarations=[
         types.FunctionDeclaration(
@@ -465,6 +481,37 @@ GEMINI_TOOL_DECLARATIONS = types.Tool(
                         description="Optional expense ID to revert; omit to revert the most recent committed expense.",
                     ),
                 },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="get_coaching_insights",
+            description="Analyze the user's spending patterns, weekend spikes, merchant leaks, bucket runway, and goal pace to give improvement advice.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "question": types.Schema(
+                        type=types.Type.STRING,
+                        description="The user's question about their spending habits or saving goals.",
+                    ),
+                    "period_days": types.Schema(
+                        type=types.Type.INTEGER,
+                        description="Lookback window in days (default 30).",
+                    ),
+                },
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="search_spending_memory",
+            description="Search past expense memories and saved coaching notes semantically (e.g. 'What did I spend on Zomato or petrol?').",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "query": types.Schema(
+                        type=types.Type.STRING,
+                        description="Search query describing merchant, category, or habit.",
+                    ),
+                },
+                required=["query"],
             ),
         ),
     ]

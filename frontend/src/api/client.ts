@@ -4,10 +4,12 @@ import type {
   Bucket,
   BucketKind,
   CashLot,
+  CoachingReport,
   DashboardAnalytics,
   DashboardSummary,
   ExpenseCreateResponse,
   LedgerEntry,
+  MemoryMatch,
 } from "../types/finance";
 
 const API_BASE = "/api/v1";
@@ -165,4 +167,11 @@ export const api = {
     }
     return res.json() as Promise<AgentChatResponse>;
   },
+
+  getInsights: (days = 30) => request<CoachingReport>(`/insights?days=${days}`),
+
+  searchMemory: (query: string, limit = 5) =>
+    request<MemoryMatch[]>(
+      `/insights/memory?q=${encodeURIComponent(query)}&limit=${limit}`
+    ),
 };

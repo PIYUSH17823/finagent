@@ -94,6 +94,17 @@ def _execute_plan(
                 db=db,
                 expense_id=plan.arguments.get("expense_id"),
             )
+        elif plan.tool_name == "get_coaching_insights":
+            tool_result = finance_tools.get_coaching_insights_tool(
+                db=db,
+                question=str(plan.arguments.get("question", "Where can I improve?")),
+                period_days=int(plan.arguments.get("period_days", 30)),
+            )
+        elif plan.tool_name == "search_spending_memory":
+            tool_result = finance_tools.search_spending_memory_tool(
+                db=db,
+                query=str(plan.arguments.get("query", "")),
+            )
         tool_ms = round((time.perf_counter() - t1) * 1000.0, 2)
         traces.append(
             ToolCallTrace(

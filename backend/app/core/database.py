@@ -40,7 +40,7 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Create database tables if they do not yet exist and apply lightweight additive columns."""
-    from app.models import ledger  # noqa: F401
+    from app.models import ledger, memory  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)

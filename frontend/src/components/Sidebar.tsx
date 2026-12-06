@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Bot,
+  Brain,
   LayoutDashboard,
   Layers,
   PlusCircle,
@@ -9,7 +10,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
-export type NavTab = "overview" | "agent" | "buckets" | "ledger" | "rebalance";
+export type NavTab = "overview" | "agent" | "insights" | "buckets" | "ledger" | "rebalance";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -28,8 +29,9 @@ export function Sidebar({
 }: SidebarProps) {
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "agent", label: "AI Agent", icon: Bot },
-    { id: "buckets", label: "Buckets & Goals", icon: Layers },
+    { id: "agent", label: "J.A.R.V.I.S Voice & Chat", icon: Bot },
+    { id: "insights", label: "Coach & Insights", icon: Brain },
+    { id: "buckets", label: "Buckets & Cash", icon: Layers },
     { id: "rebalance", label: "Income & Rebalance", icon: ArrowLeftRight },
     { id: "ledger", label: "Transactions & Audit", icon: ReceiptText },
   ];
@@ -107,13 +109,13 @@ export function Sidebar({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "#9a3412" }}>
-          <Bot size={14} color="#ea580c" /> Phase 2 Active
+          <Brain size={14} color="#ea580c" /> Phase 3 Active
         </div>
         <div style={{ color: "#7c2d12", marginTop: 4, lineHeight: 1.4 }}>
-          Multi-agent Gemini tool calling, HITL overflow guard &amp; execution traces live.
+          CoachAgent pattern detection, semantic memory, Cash Lots &amp; JARVIS voice live.
         </div>
         <div style={{ color: "#ea580c", marginTop: 6, fontWeight: 700 }}>
-          Next: Phase 3 Pattern Coach
+          Next: Phase 4 Reminders &amp; Cloud Run
         </div>
       </div>
     </aside>

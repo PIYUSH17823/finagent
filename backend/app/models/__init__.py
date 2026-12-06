@@ -13,6 +13,7 @@ from app.models.ledger import (
     LedgerEntryType,
     PendingOverflow,
 )
+from app.models.memory import PatternMemory
 
 __all__ = [
     "Bucket",
@@ -25,5 +26,6 @@ __all__ = [
     "IncomeEvent",
     "LedgerEntry",
     "LedgerEntryType",
+    "PatternMemory",
     "PendingOverflow",
 ]

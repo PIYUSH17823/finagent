@@ -22,7 +22,7 @@ def get_agent_status() -> dict[str, object]:
         "effective_mode": "gemini" if live_ready else "mock",
         "model": settings.gemini_model,
         "voice_capable": True,
-        "agents": ["Orchestrator", "IntakeAgent", "VoiceIntakeAgent", "GuardAgent"],
+        "agents": ["Orchestrator", "IntakeAgent", "VoiceIntakeAgent", "CoachAgent", "GuardAgent"],
         "tools": [
             "record_expense",
             "receive_cash",
@@ -30,6 +30,8 @@ def get_agent_status() -> dict[str, object]:
             "allocate_income",
             "resolve_overflow",
             "revert_expense",
+            "get_coaching_insights",
+            "search_spending_memory",
             "list_buckets",
             "get_spending_snapshot",
         ],

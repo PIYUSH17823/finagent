@@ -13,6 +13,7 @@ import { BucketGrid } from "./components/BucketGrid";
 import { CashWalletSection } from "./components/CashWalletSection";
 import { DailySpendChart } from "./components/DailySpendChart";
 import { GoalsSection } from "./components/GoalsSection";
+import { InsightsPanel } from "./components/InsightsPanel";
 import { JarvisVoiceHud } from "./components/JarvisVoiceHud";
 import { KpiRow } from "./components/KpiRow";
 import { MobileApp } from "./components/MobileApp";
@@ -242,8 +243,12 @@ export default function App() {
       sub: "Daily spend velocity, multi-goal tracking, and overflow guardrails",
     },
     agent: {
-      title: "Multi-Agent AI Assistant",
+      title: "J.A.R.V.I.S Voice & Chat",
       sub: "Natural-language expense logging with live Gemini/Mock tool traces",
+    },
+    insights: {
+      title: "CoachAgent & Pattern Memory",
+      sub: "Weekend spikes, recurring leaks, runway risk & semantic recall",
     },
     buckets: {
       title: "Buckets & Goals",
@@ -431,6 +436,13 @@ export default function App() {
                   agentStatus={agentStatus}
                   onLedgerChanged={() => refreshAll()}
                   onRevertExpense={handleRevertExpense}
+                />
+              )}
+
+              {activeTab === "insights" && (
+                <InsightsPanel
+                  privacyMode={privacyMode}
+                  onAskCoach={() => setActiveTab("agent")}
                 />
               )}
 
