@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import {
   Lock,
   Mic,
   RotateCcw,
+  Send,
   Sparkles,
   Square,
   Volume2,
@@ -31,6 +32,7 @@ export function JarvisVoiceHud({
   const [lastResponse, setLastResponse] = useState<AgentChatResponse | null>(null);
   const [reverted, setReverted] = useState(false);
   const [activePendingId, setActivePendingId] = useState<string | undefined>();
+  const [draftText, setDraftText] = useState("");
 
   const speakRef = useRef<(text: string) => void>(() => {});
 
@@ -109,6 +111,14 @@ export function JarvisVoiceHud({
     } else {
       void voice.startListening();
     }
+  }
+
+  function handleDraftSubmit(e: FormEvent) {
+    e.preventDefault();
+    const cleaned = draftText.trim();
+    if (!cleaned || busy) return;
+    setDraftText("");
+    void sendText(cleaned);
   }
 
   const po = lastResponse?.pending_overflow;
@@ -237,6 +247,44 @@ export function JarvisVoiceHud({
               ✓ Reverted — funds restored to buckets.
             </div>
           )}
+
+          <form
+            onSubmit={handleDraftSubmit}
+            style={{
+              display: "flex",
+              gap: 6,
+              marginTop: 10,
+              paddingTop: 10,
+              borderTop: "1px solid rgba(255, 255, 255, 0.12)",
+            }}
+          >
+            <input
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder="Or type: Spent 450 on petrol..."
+              disabled={busy}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                background: "rgba(255, 255, 255, 0.08)",
+                border: "1px solid rgba(255, 255, 255, 0.16)",
+                borderRadius: 10,
+                padding: "7px 10px",
+                color: "#f4f4f5",
+                fontSize: 12.5,
+                outline: "none",
+              }}
+            />
+            <button
+              type="submit"
+              disabled={busy || !draftText.trim()}
+              className="btn btn-primary"
+              style={{ padding: "7px 10px", fontSize: 12 }}
+              title="Send to JARVIS"
+            >
+              <Send size={13} />
+            </button>
+          </form>
         </div>
       )}
 

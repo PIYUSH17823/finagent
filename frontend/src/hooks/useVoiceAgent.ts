@@ -182,6 +182,13 @@ export function useVoiceAgent({
     setVoiceError(null);
     stopSpeaking();
 
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setVoiceError(
+        "Phone browsers block the microphone on plain http:// links. Open via your HTTPS Cloud Run URL (or type a command below)."
+      );
+      return;
+    }
+
     if (captureMode === "browser" && hasSpeechApi) {
       const Ctor = getSpeechRecognitionCtor();
       if (!Ctor) return;
@@ -229,7 +236,14 @@ export function useVoiceAgent({
       recognitionRef.current = rec;
       setInterimText("");
       setListening(true);
-      rec.start();
+      try {
+        rec.start();
+      } catch {
+        setListening(false);
+        setVoiceError(
+          "Could not start browser speech recognition. Try switching to Audio Clip mode or type below."
+        );
+      }
       return;
     }
 
