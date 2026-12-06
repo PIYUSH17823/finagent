@@ -1,0 +1,548 @@
+import { useEffect, useState } from "react";
+import { ArrowDownRight, Bot, Eye, EyeOff, Smartphone, Wallet } from "lucide-react";
+import { api } from "./api/client";
+import {
+  EditBucketDrawer,
+  ExpenseDrawer,
+  IncomeAndTransferPanel,
+  NewBucketDrawer,
+} from "./components/ActionDrawers";
+import { AgentChatPanel } from "./components/AgentChatPanel";
+import { AllocationChart } from "./components/AllocationChart";
+import { BucketGrid } from "./components/BucketGrid";
+import { CashWalletSection } from "./components/CashWalletSection";
+import { DailySpendChart } from "./components/DailySpendChart";
+import { GoalsSection } from "./components/GoalsSection";
+import { JarvisVoiceHud } from "./components/JarvisVoiceHud";
+import { KpiRow } from "./components/KpiRow";
+import { MobileApp } from "./components/MobileApp";
+import { OverflowBanner } from "./components/OverflowBanner";
+import { Sidebar, type NavTab } from "./components/Sidebar";
+import { Toast, type ToastMessage } from "./components/Toast";
+import { TransactionsTable } from "./components/TransactionsTable";
+import { useViewportMode } from "./hooks/useViewportMode";
+import type {
+  AgentStatus,
+  Bucket,
+  BucketKind,
+  DashboardAnalytics,
+  DashboardSummary,
+  LedgerEntry,
+} from "./types/finance";
+
+export default function App() {
+  const { activeMode, setOverride } = useViewportMode();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
+  const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState(14);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<NavTab>("overview");
+  const [showHidden, setShowHidden] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState(false);
+
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const notify = (type: ToastMessage["type"], text: string) =>
+    setToast({ id: Date.now(), type, text });
+
+  const [expenseDrawerOpen, setExpenseDrawerOpen] = useState(false);
+  const [quickSpendBucketId, setQuickSpendBucketId] = useState<string | undefined>();
+  const [quickSpendMode, setQuickSpendMode] = useState<"bucket" | "cash">("bucket");
+  const [quickSpendCashLotId, setQuickSpendCashLotId] = useState<string | undefined>();
+  const [newBucketOpen, setNewBucketOpen] = useState(false);
+  const [newBucketKind, setNewBucketKind] = useState<BucketKind>("flexible");
+  const [editingBucket, setEditingBucket] = useState<Bucket | null>(null);
+
+  async function refreshAll(days = analyticsDays) {
+    try {
+      const [sum, ledger, stats, agStatus] = await Promise.all([
+        api.getSummary(),
+        api.getLedger(60),
+        api.getAnalytics(days),
+        api.getAgentStatus(),
+      ]);
+      setSummary(sum);
+      setLedgerEntries(ledger);
+      setAnalytics(stats);
+      setAgentStatus(agStatus);
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Failed to load FinAgent data."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshAll(analyticsDays);
+  }, []);
+
+  async function handleChangeAnalyticsDays(nextDays: number) {
+    setAnalyticsDays(nextDays);
+    try {
+      const stats = await api.getAnalytics(nextDays);
+      setAnalytics(stats);
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  async function handleRecordExpense(payload: {
+    description: string;
+    amount_rupees: number;
+    bucket_id: string;
+    merchant?: string;
+    payment_mode?: "bucket" | "cash";
+    cash_lot_id?: string | null;
+  }) {
+    try {
+      const res = await api.recordExpense(payload);
+      notify(
+        res.status === "NEEDS_FALLBACK" || res.warnings.length > 0 ? "warn" : "info",
+        res.message
+      );
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not record expense.");
+    }
+  }
+
+  async function handleResolveFallback(
+    pendingId: string,
+    bucketId: string,
+    shortfall: number
+  ) {
+    try {
+      const res = await api.resolveOverflow(pendingId, {
+        action: "deduct_split",
+        fallback_allocations: [{ bucket_id: bucketId, amount_rupees: shortfall }],
+      });
+      notify("info", res.message);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Failed to resolve overflow.");
+    }
+  }
+
+  async function handleCancelOverflow(pendingId: string) {
+    try {
+      const res = await api.resolveOverflow(pendingId, {
+        action: "cancel",
+        fallback_allocations: [],
+      });
+      notify("info", res.message);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Failed to cancel overflow.");
+    }
+  }
+
+  async function handleAllocateIncome(payload: {
+    source: string;
+    total_rupees: number;
+    allocations: { bucket_id: string; amount_rupees: number }[];
+  }) {
+    try {
+      const res = await api.allocateIncome(payload);
+      notify("info", res.message);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Allocation failed.");
+    }
+  }
+
+  async function handleTransfer(payload: {
+    from_bucket_id: string;
+    to_bucket_id: string;
+    amount_rupees: number;
+    note: string;
+  }) {
+    try {
+      await api.transferBetweenBuckets(payload);
+      notify("info", "Transferred funds between buckets.");
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Transfer failed.");
+    }
+  }
+
+  async function handleToggleHideBucket(bucket: Bucket) {
+    try {
+      await api.updateBucket(bucket.id, { is_hidden: !bucket.is_hidden });
+      notify(
+        "info",
+        !bucket.is_hidden
+          ? "Hidden from default view."
+          : "Restored to default view."
+      );
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not update visibility.");
+    }
+  }
+
+  async function handleRevertExpense(expenseId: string) {
+    try {
+      const res = await api.revertExpense(expenseId);
+      notify("info", res.message);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not revert expense.");
+    }
+  }
+
+  async function handleReceiveCash(payload: {
+    source: string;
+    amount_rupees: number;
+    purpose?: string;
+  }) {
+    try {
+      const lot = await api.receiveCash(payload);
+      notify("info", `Tracked ₹${lot.initial_rupees.toLocaleString("en-IN")} cash from ${lot.source}.`);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Failed to record cash.");
+    }
+  }
+
+  function openExpenseFor(bucketId?: string) {
+    setQuickSpendMode("bucket");
+    setQuickSpendCashLotId(undefined);
+    setQuickSpendBucketId(bucketId);
+    setExpenseDrawerOpen(true);
+  }
+
+  function openCashSpendFor(lotId: string) {
+    setQuickSpendMode("cash");
+    setQuickSpendCashLotId(lotId);
+    setQuickSpendBucketId(undefined);
+    setExpenseDrawerOpen(true);
+  }
+
+  function openNewBucket(kind: BucketKind = "flexible") {
+    setNewBucketKind(kind);
+    setNewBucketOpen(true);
+  }
+
+  if (loading || !summary) {
+    return (
+      <div className="content">
+        <p className="muted">Loading FinAgent Command Center...</p>
+      </div>
+    );
+  }
+
+  const pageTitles: Record<NavTab, { title: string; sub: string }> = {
+    overview: {
+      title: "Financial Command Center",
+      sub: "Daily spend velocity, multi-goal tracking, and overflow guardrails",
+    },
+    agent: {
+      title: "Multi-Agent AI Assistant",
+      sub: "Natural-language expense logging with live Gemini/Mock tool traces",
+    },
+    buckets: {
+      title: "Buckets & Goals",
+      sub: "Add unlimited goals, edit targets, or hide private goals anytime",
+    },
+    rebalance: {
+      title: "Income Allocation & Rebalancing",
+      sub: "Split salary across buckets or move funds with full audit entries",
+    },
+    ledger: {
+      title: "Transactions & Immutable Audit Log",
+      sub: "Every rupee allocated, deducted, or split across fallback buckets",
+    },
+  };
+
+  const isMobile = activeMode === "phone";
+  const hiddenCount = summary.buckets.filter((b) => b.is_hidden).length;
+
+  return (
+    <>
+      {isMobile ? (
+        <MobileApp
+          summary={summary}
+          analytics={analytics}
+          analyticsDays={analyticsDays}
+          agentStatus={agentStatus}
+          ledgerEntries={ledgerEntries}
+          showHidden={showHidden}
+          privacyMode={privacyMode}
+          onRefresh={() => refreshAll()}
+          onChangeDays={handleChangeAnalyticsDays}
+          onToggleShowHidden={() => setShowHidden((v) => !v)}
+          onTogglePrivacy={() => setPrivacyMode((v) => !v)}
+          onQuickSpend={openExpenseFor}
+          onOpenNewBucket={(k) => openNewBucket(k ?? "flexible")}
+          onEditBucket={setEditingBucket}
+          onToggleHideBucket={handleToggleHideBucket}
+          onResolveFallback={handleResolveFallback}
+          onCancelOverflow={handleCancelOverflow}
+          onRevertExpense={handleRevertExpense}
+          onReceiveCash={handleReceiveCash}
+          onSpendFromCash={openCashSpendFor}
+          onAllocateIncome={handleAllocateIncome}
+          onTransfer={handleTransfer}
+          onSwitchToPC={() => setOverride("pc")}
+        />
+      ) : (
+        <div className="app-shell">
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            onOpenNewBucket={() => openNewBucket("flexible")}
+            onSwitchToPhone={() => setOverride("phone")}
+            pendingCount={summary.pending_overflows.length}
+          />
+
+          <div className="main-area">
+            <header className="topbar">
+              <div>
+                <h1 style={{ margin: 0, fontSize: 20 }}>{pageTitles[activeTab].title}</h1>
+                <div className="muted">{pageTitles[activeTab].sub}</div>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                <span className="badge">
+                  <span className="live-dot" /> Ledger Verified
+                </span>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setPrivacyMode((v) => !v)}
+                  title="Blur amounts & mask private goal names"
+                >
+                  {privacyMode ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {privacyMode ? "Private" : "Mask ₹"}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setOverride("phone")}
+                  title="Preview dedicated Phone UI"
+                >
+                  <Smartphone size={14} /> Phone UI
+                </button>
+                <button
+                  className="btn btn-emerald"
+                  onClick={() => setActiveTab("agent")}
+                >
+                  <Bot size={15} /> Ask Agent
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setActiveTab("rebalance")}
+                >
+                  <Wallet size={15} /> Allocate
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => openExpenseFor(undefined)}
+                >
+                  <ArrowDownRight size={15} /> Log Expense
+                </button>
+              </div>
+            </header>
+
+            <main className="content">
+              <OverflowBanner
+                overflows={summary.pending_overflows}
+                onResolve={handleResolveFallback}
+                onCancel={handleCancelOverflow}
+              />
+
+              {activeTab === "overview" && (
+                <>
+                  <KpiRow summary={summary} privacyMode={privacyMode} />
+
+                  <div className="overview-split">
+                    <DailySpendChart
+                      analytics={analytics}
+                      days={analyticsDays}
+                      onChangeDays={handleChangeAnalyticsDays}
+                      privacyMode={privacyMode}
+                    />
+                    <AllocationChart buckets={summary.buckets.filter((b) => showHidden || !b.is_hidden)} />
+                  </div>
+
+                  <GoalsSection
+                    buckets={summary.buckets}
+                    showHidden={showHidden}
+                    privacyMode={privacyMode}
+                    onToggleShowHidden={() => setShowHidden((v) => !v)}
+                    onAddGoal={() => openNewBucket("goal")}
+                    onEditGoal={setEditingBucket}
+                    onToggleHide={handleToggleHideBucket}
+                  />
+
+                  <CashWalletSection
+                    totalCashRupees={summary.total_cash_rupees}
+                    cashLots={summary.cash_lots}
+                    privacyMode={privacyMode}
+                    onReceiveCash={handleReceiveCash}
+                    onSpendFromCash={openCashSpendFor}
+                  />
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <h2 style={{ margin: 0, fontSize: 16 }}>All Buckets</h2>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {hiddenCount > 0 && (
+                        <button
+                          className="btn btn-secondary"
+                          style={{ padding: "6px 10px", fontSize: 12 }}
+                          onClick={() => setShowHidden((v) => !v)}
+                        >
+                          {showHidden ? "Hide Private" : `Show Hidden (${hiddenCount})`}
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-secondary"
+                        style={{ padding: "6px 10px", fontSize: 12 }}
+                        onClick={() => setActiveTab("buckets")}
+                      >
+                        Expand
+                      </button>
+                    </div>
+                  </div>
+                  <BucketGrid
+                    buckets={summary.buckets}
+                    showHidden={showHidden}
+                    privacyMode={privacyMode}
+                    onQuickSpend={(id) => openExpenseFor(id)}
+                    onEditBucket={setEditingBucket}
+                    onToggleHide={handleToggleHideBucket}
+                  />
+
+                  <div style={{ marginTop: 22 }}>
+                    <TransactionsTable
+                      expenses={summary.recent_expenses}
+                      ledgerEntries={ledgerEntries}
+                      onRevertExpense={handleRevertExpense}
+                    />
+                  </div>
+                </>
+              )}
+
+              {activeTab === "agent" && (
+                <AgentChatPanel
+                  agentStatus={agentStatus}
+                  onLedgerChanged={() => refreshAll()}
+                  onRevertExpense={handleRevertExpense}
+                />
+              )}
+
+              {activeTab === "buckets" && (
+                <>
+                  <GoalsSection
+                    buckets={summary.buckets}
+                    showHidden={showHidden}
+                    privacyMode={privacyMode}
+                    onToggleShowHidden={() => setShowHidden((v) => !v)}
+                    onAddGoal={() => openNewBucket("goal")}
+                    onEditGoal={setEditingBucket}
+                    onToggleHide={handleToggleHideBucket}
+                  />
+
+                  <CashWalletSection
+                    totalCashRupees={summary.total_cash_rupees}
+                    cashLots={summary.cash_lots}
+                    privacyMode={privacyMode}
+                    onReceiveCash={handleReceiveCash}
+                    onSpendFromCash={openCashSpendFor}
+                  />
+                  <BucketGrid
+                    buckets={summary.buckets}
+                    showHidden={showHidden}
+                    privacyMode={privacyMode}
+                    onQuickSpend={(id) => openExpenseFor(id)}
+                    onEditBucket={setEditingBucket}
+                    onToggleHide={handleToggleHideBucket}
+                  />
+                </>
+              )}
+
+              {activeTab === "rebalance" && (
+                <IncomeAndTransferPanel
+                  buckets={summary.buckets}
+                  onAllocateIncome={handleAllocateIncome}
+                  onTransfer={handleTransfer}
+                />
+              )}
+
+              {activeTab === "ledger" && (
+                <TransactionsTable
+                  expenses={summary.recent_expenses}
+                  ledgerEntries={ledgerEntries}
+                  defaultView="ledger"
+                  onRevertExpense={handleRevertExpense}
+                />
+              )}
+            </main>
+          </div>
+        </div>
+      )}
+
+      <ExpenseDrawer
+        open={expenseDrawerOpen}
+        buckets={summary.buckets}
+        cashLots={summary.cash_lots}
+        initialBucketId={quickSpendBucketId}
+        initialPaymentMode={quickSpendMode}
+        initialCashLotId={quickSpendCashLotId}
+        isMobile={isMobile}
+        onClose={() => setExpenseDrawerOpen(false)}
+        onSubmit={handleRecordExpense}
+      />
+
+      <NewBucketDrawer
+        open={newBucketOpen}
+        defaultKind={newBucketKind}
+        isMobile={isMobile}
+        onClose={() => setNewBucketOpen(false)}
+        onCreate={async (payload) => {
+          try {
+            await api.createBucket(payload);
+            notify(
+              "info",
+              payload.is_hidden
+                ? "Private bucket created and hidden."
+                : `Created '${payload.name}'.`
+            );
+            await refreshAll();
+          } catch (err) {
+            notify("error", err instanceof Error ? err.message : "Could not create bucket.");
+          }
+        }}
+      />
+
+      <EditBucketDrawer
+        bucket={editingBucket}
+        isMobile={isMobile}
+        onClose={() => setEditingBucket(null)}
+        onSave={async (id, payload) => {
+          try {
+            await api.updateBucket(id, payload);
+            notify(
+              "info",
+              payload.is_hidden ? "Saved and hidden from default view." : "Changes saved."
+            );
+            await refreshAll();
+          } catch (err) {
+            notify("error", err instanceof Error ? err.message : "Failed to update bucket.");
+          }
+        }}
+      />
+
+      <JarvisVoiceHud
+        isMobile={isMobile}
+        onLedgerChanged={() => refreshAll()}
+        onRevertExpense={handleRevertExpense}
+      />
+
+      <Toast toast={toast} isMobile={isMobile} onDismiss={() => setToast(null)} />
+    </>
+  );
+}

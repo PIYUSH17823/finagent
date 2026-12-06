@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.db
+*.sqlite3
+.env
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
