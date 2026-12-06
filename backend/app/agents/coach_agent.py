@@ -9,11 +9,15 @@ from app.services import analytics_service
 
 
 def generate_coaching_reply(
-    db: Session, user_question: str, period_days: int = 30
+    db: Session, user_id: str, user_question: str, period_days: int = 30
 ) -> dict:
     """CoachAgent: combine deterministic analytics signals + semantic memory into JARVIS advice."""
-    report = analytics_service.build_coaching_report(db, period_days=period_days)
-    memories = pattern_store.search_similar_memories(db, user_question, top_k=4)
+    report = analytics_service.build_coaching_report(
+        db, user_id=user_id, period_days=period_days
+    )
+    memories = pattern_store.search_similar_memories(
+        db, user_question, user_id=user_id, top_k=4
+    )
 
     settings = get_settings()
     if settings.agent_mode.lower() == "gemini" and settings.gemini_api_key.strip():
@@ -36,7 +40,7 @@ def generate_coaching_reply(
                 contents=f"User question: {user_question}\nVerified analytics & memories:\n{facts}",
                 config=types.GenerateContentConfig(
                     system_instruction=(
-                        "You are JARVIS, Piyush's sharp personal finance coach. "
+                        "You are JARVIS, a sharp personal finance coach. "
                         "Use ONLY the verified INR figures in the JSON provided—never invent numbers. "
                         "Keep your coaching reply under 4 punchy sentences with 1 concrete action."
                     ),
@@ -75,9 +79,9 @@ def generate_coaching_reply(
     }
 
 
-def search_memory_for_agent(db: Session, query: str) -> dict:
+def search_memory_for_agent(db: Session, user_id: str, query: str) -> dict:
     """Recall past expenses or coaching notes matching a natural-language question."""
-    matches = pattern_store.search_similar_memories(db, query, top_k=5)
+    matches = pattern_store.search_similar_memories(db, query, user_id=user_id, top_k=5)
     if not matches:
         return {
             "matches": [],

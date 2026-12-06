@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import (
     agent,
+    auth,
     buckets,
     cash,
     dashboard,
@@ -18,9 +19,8 @@ from app.api.routes import (
     reminders,
 )
 from app.core.config import get_settings
-from app.core.database import SessionLocal, init_db
+from app.core.database import init_db
 from app.jobs.scheduler import reminder_loop
-from app.services.seed_service import seed_default_buckets
 
 settings = get_settings()
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -29,8 +29,6 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    with SessionLocal() as db:
-        seed_default_buckets(db)
 
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(reminder_loop(stop_event))
@@ -43,8 +41,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.4.0",
-    description="Deterministic financial ledger + multi-agent AI personal finance backend.",
+    version="0.5.0",
+    description="Multi-user deterministic financial ledger + multi-agent AI personal finance SaaS.",
     lifespan=lifespan,
 )
 
@@ -56,6 +54,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(buckets.router, prefix="/api/v1")
 app.include_router(cash.router, prefix="/api/v1")

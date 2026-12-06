@@ -4,27 +4,33 @@ import {
   Brain,
   LayoutDashboard,
   Layers,
+  LogOut,
   PlusCircle,
   ReceiptText,
   Smartphone,
   Sparkles,
 } from "lucide-react";
+import type { AuthUser } from "../types/finance";
 
 export type NavTab = "overview" | "agent" | "insights" | "buckets" | "ledger" | "rebalance";
 
 interface SidebarProps {
+  user: AuthUser;
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenNewBucket: () => void;
   onSwitchToPhone: () => void;
+  onLogout: () => void;
   pendingCount: number;
 }
 
 export function Sidebar({
+  user,
   activeTab,
   onSelectTab,
   onOpenNewBucket,
   onSwitchToPhone,
+  onLogout,
   pendingCount,
 }: SidebarProps) {
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -109,14 +115,19 @@ export function Sidebar({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "#9a3412" }}>
-          <Brain size={14} color="#ea580c" /> Phase 3 Active
+          <Brain size={14} color="#ea580c" /> {user.full_name}
         </div>
-        <div style={{ color: "#7c2d12", marginTop: 4, lineHeight: 1.4 }}>
-          CoachAgent pattern detection, semantic memory, Cash Lots &amp; JARVIS voice live.
+        <div style={{ color: "#7c2d12", marginTop: 2, fontSize: 11.5, wordBreak: "break-all" }}>
+          {user.email}
         </div>
-        <div style={{ color: "#ea580c", marginTop: 6, fontWeight: 700 }}>
-          Next: Phase 4 Reminders &amp; Cloud Run
-        </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ width: "100%", marginTop: 10, padding: "7px 10px", fontSize: 12 }}
+          onClick={onLogout}
+        >
+          <LogOut size={13} /> Sign Out
+        </button>
       </div>
     </aside>
   );

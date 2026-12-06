@@ -68,9 +68,10 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 
 
 def index_expense_memory(
-    db: Session, expense: Expense, bucket_name: str
+    db: Session, expense: Expense, bucket_name: str, user_id: str | None = None
 ) -> PatternMemory:
     """Persist a semantic memory node whenever an expense commits."""
+    resolved_user_id = user_id or expense.user_id
     existing = db.scalar(
         select(PatternMemory).where(
             PatternMemory.memory_type == "expense_event",
@@ -88,6 +89,7 @@ def index_expense_memory(
         f"{merchant_part} under {bucket_name} via {mode_tag} on {day_name}."
     )
     mem = PatternMemory(
+        user_id=resolved_user_id,
         memory_type="expense_event",
         source_id=expense.id,
         content=content,
@@ -107,22 +109,26 @@ def index_expense_memory(
 
 
 def save_insight_memory(
-    db: Session, title: str, detail: str, metadata: dict | None = None
+    db: Session,
+    title: str,
+    detail: str,
+    metadata: dict | None = None,
+    user_id: str | None = None,
 ) -> PatternMemory:
     """Store a coaching insight if an identical title wasn't recently saved."""
     content = f"{title}: {detail}"
-    latest = db.scalar(
-        select(PatternMemory)
-        .where(
-            PatternMemory.memory_type == "coaching_insight",
-            PatternMemory.content == content,
-        )
-        .limit(1)
+    stmt = select(PatternMemory).where(
+        PatternMemory.memory_type == "coaching_insight",
+        PatternMemory.content == content,
     )
+    if user_id is not None:
+        stmt = stmt.where(PatternMemory.user_id == user_id)
+    latest = db.scalar(stmt.limit(1))
     if latest:
         return latest
 
     mem = PatternMemory(
+        user_id=user_id,
         memory_type="coaching_insight",
         content=content,
         metadata_json=metadata or {"title": title},
@@ -135,14 +141,15 @@ def save_insight_memory(
 
 
 def search_similar_memories(
-    db: Session, query: str, top_k: int = 5
+    db: Session, query: str, user_id: str | None = None, top_k: int = 5
 ) -> list[MemoryMatchOut]:
     """Semantic similarity search over PatternMemory rows."""
     q_vec = embed_text(query)
+    stmt = select(PatternMemory)
+    if user_id is not None:
+        stmt = stmt.where(PatternMemory.user_id == user_id)
     rows = list(
-        db.scalars(
-            select(PatternMemory).order_by(desc(PatternMemory.created_at)).limit(300)
-        ).all()
+        db.scalars(stmt.order_by(desc(PatternMemory.created_at)).limit(300)).all()
     )
     scored: list[tuple[float, PatternMemory]] = []
     for row in rows:
@@ -168,8 +175,11 @@ def search_similar_memories(
     ]
 
 
-def count_memories(db: Session) -> int:
-    return int(db.scalar(select(func.count(PatternMemory.id))) or 0)
+def count_memories(db: Session, user_id: str | None = None) -> int:
+    stmt = select(func.count(PatternMemory.id))
+    if user_id is not None:
+        stmt = stmt.where(PatternMemory.user_id == user_id)
+    return int(db.scalar(stmt) or 0)
 
 
 def remove_expense_memory(db: Session, expense_id: str) -> None:

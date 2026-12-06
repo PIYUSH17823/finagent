@@ -10,6 +10,7 @@ import {
   Home,
   Layers,
   Lock,
+  LogOut,
   Mic,
   Monitor,
   Pencil,
@@ -82,6 +83,7 @@ interface MobileAppProps {
     note: string;
   }) => Promise<void>;
   onSwitchToPC: () => void;
+  onLogout: () => void;
 }
 
 export function MobileApp({
@@ -111,6 +113,7 @@ export function MobileApp({
   onAllocateIncome,
   onTransfer,
   onSwitchToPC,
+  onLogout,
 }: MobileAppProps) {
   const [tab, setTab] = useState<MobileTab>("home");
   const [historyMode, setHistoryMode] = useState<"expenses" | "ledger">("expenses");
@@ -197,6 +200,14 @@ export function MobileApp({
             onClick={onSwitchToPC}
           >
             <Monitor size={13} /> PC
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: "6px 9px", fontSize: 12 }}
+            onClick={onLogout}
+            title="Sign Out"
+          >
+            <LogOut size={13} />
           </button>
         </div>
       </header>

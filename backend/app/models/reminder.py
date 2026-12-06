@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -21,6 +21,9 @@ class ReminderPreference(Base):
     __tablename__ = "reminder_preferences"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     reminder_time_hhmm: Mapped[str] = mapped_column(String(5), nullable=False, default="21:30")
     timezone_name: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Kolkata")
@@ -37,6 +40,9 @@ class CheckInLog(Base):
     __tablename__ = "check_in_logs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     check_in_date: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
     expenses_logged_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     note: Mapped[str] = mapped_column(String(255), nullable=False, default="")

@@ -253,6 +253,18 @@ export interface CoachingReport {
   memory_count: number;
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
 export interface ReminderStatus {
   enabled: boolean;
   reminder_time_hhmm: string;

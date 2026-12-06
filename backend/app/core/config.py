@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     agent_mode: str = "mock"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    jwt_secret: str = "dev-finagent-secret-change-in-prod"
+    jwt_expire_hours: int = 168
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     model_config = SettingsConfigDict(

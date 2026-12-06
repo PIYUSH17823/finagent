@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 from app.agents.orchestrator import run_agent_turn, run_voice_agent_turn
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.security import get_current_user
 from app.core.telemetry import get_telemetry_summary
+from app.models.user import User
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
 
 router = APIRouter(prefix="/agent", tags=["AI Agents"])
@@ -43,8 +45,9 @@ def get_agent_status() -> dict[str, object]:
 def chat_with_agent(
     payload: AgentChatRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> AgentChatResponse:
-    return run_agent_turn(db, payload)
+    return run_agent_turn(db, payload, current_user.id)
 
 
 @router.get("/telemetry")
@@ -58,6 +61,7 @@ async def voice_with_agent(
     pending_overflow_id: str | None = Form(default=None),
     fallback_transcript: str | None = Form(default=None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> AgentChatResponse:
     audio_bytes = await file.read()
     if not audio_bytes:
@@ -68,6 +72,7 @@ async def voice_with_agent(
     mime_type = file.content_type or "audio/webm"
     return run_voice_agent_turn(
         db=db,
+        user_id=current_user.id,
         audio_bytes=audio_bytes,
         mime_type=mime_type,
         pending_overflow_id=pending_overflow_id,

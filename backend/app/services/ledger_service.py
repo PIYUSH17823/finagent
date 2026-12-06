@@ -164,14 +164,24 @@ def _rank_fallback_options(
     ]
 
 
-def list_buckets(db: Session) -> list[Bucket]:
-    return list(db.scalars(select(Bucket).order_by(Bucket.created_at)).all())
+def list_buckets(db: Session, user_id: str) -> list[Bucket]:
+    return list(
+        db.scalars(
+            select(Bucket)
+            .where(Bucket.user_id == user_id, Bucket.is_archived == False)  # noqa: E712
+            .order_by(Bucket.created_at)
+        ).all()
+    )
 
 
-def create_bucket(db: Session, payload: BucketCreate) -> Bucket:
+def create_bucket(db: Session, payload: BucketCreate, user_id: str) -> Bucket:
     slug = _slugify(payload.name)
     existing = db.scalar(
-        select(Bucket).where((Bucket.slug == slug) | (Bucket.name == payload.name.strip()))
+        select(Bucket).where(
+            Bucket.user_id == user_id,
+            Bucket.is_archived == False,  # noqa: E712
+            (Bucket.slug == slug) | (Bucket.name == payload.name.strip()),
+        )
     )
     if existing:
         raise HTTPException(
@@ -180,6 +190,7 @@ def create_bucket(db: Session, payload: BucketCreate) -> Bucket:
         )
 
     bucket = Bucket(
+        user_id=user_id,
         name=payload.name.strip(),
         slug=slug,
         kind=payload.kind,
@@ -200,9 +211,11 @@ def create_bucket(db: Session, payload: BucketCreate) -> Bucket:
     return bucket
 
 
-def update_bucket(db: Session, bucket_id: str, payload: BucketUpdate) -> Bucket:
+def update_bucket(
+    db: Session, bucket_id: str, payload: BucketUpdate, user_id: str
+) -> Bucket:
     bucket = db.get(Bucket, bucket_id)
-    if not bucket:
+    if not bucket or bucket.user_id != user_id or bucket.is_archived:
         raise HTTPException(status_code=404, detail="Bucket not found.")
 
     if payload.name is not None:
@@ -210,7 +223,9 @@ def update_bucket(db: Session, bucket_id: str, payload: BucketUpdate) -> Bucket:
         new_slug = _slugify(clean_name)
         conflict = db.scalar(
             select(Bucket).where(
+                Bucket.user_id == user_id,
                 Bucket.id != bucket_id,
+                Bucket.is_archived == False,  # noqa: E712
                 (Bucket.slug == new_slug) | (Bucket.name == clean_name),
             )
         )
@@ -239,7 +254,86 @@ def update_bucket(db: Session, bucket_id: str, payload: BucketUpdate) -> Bucket:
     return bucket
 
 
-def allocate_income(db: Session, payload: IncomeAllocateRequest) -> IncomeAllocateResponse:
+def delete_bucket(
+    db: Session,
+    bucket_id: str,
+    user_id: str,
+    transfer_to_bucket_id: str | None = None,
+) -> dict:
+    """Delete an unused bucket/goal or archive one with history after moving any balance."""
+    bucket = db.get(Bucket, bucket_id)
+    if not bucket or bucket.user_id != user_id or bucket.is_archived:
+        raise HTTPException(status_code=404, detail="Bucket or goal not found.")
+
+    if bucket.balance_paise > 0:
+        if not transfer_to_bucket_id or transfer_to_bucket_id == bucket.id:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"'{bucket.name}' still has {format_inr(bucket.balance_paise)}. "
+                    "Choose a target bucket to transfer the remaining balance before deleting."
+                ),
+            )
+        dst = db.get(Bucket, transfer_to_bucket_id)
+        if not dst or dst.user_id != user_id or dst.is_archived:
+            raise HTTPException(status_code=404, detail="Target bucket not found.")
+
+        move_paise = bucket.balance_paise
+        bucket.balance_paise = 0
+        dst.balance_paise += move_paise
+        db.add(
+            LedgerEntry(
+                user_id=user_id,
+                bucket_id=bucket.id,
+                entry_type=LedgerEntryType.TRANSFER_OUT,
+                delta_paise=-move_paise,
+                balance_after_paise=0,
+                note=f"Closing '{bucket.name}' -> moved to {dst.name}",
+            )
+        )
+        db.add(
+            LedgerEntry(
+                user_id=user_id,
+                bucket_id=dst.id,
+                entry_type=LedgerEntryType.TRANSFER_IN,
+                delta_paise=move_paise,
+                balance_after_paise=dst.balance_paise,
+                note=f"Closed '{bucket.name}' balance transfer",
+            )
+        )
+
+    has_ledger = db.scalar(
+        select(func.count(LedgerEntry.id)).where(LedgerEntry.bucket_id == bucket.id)
+    )
+    has_expenses = db.scalar(
+        select(func.count(Expense.id)).where(Expense.primary_bucket_id == bucket.id)
+    )
+    has_history = bool((has_ledger or 0) > 0 or (has_expenses or 0) > 0)
+
+    bucket_name = bucket.name
+    if has_history:
+        short_id = bucket.id[:6]
+        bucket.is_archived = True
+        bucket.is_hidden = True
+        bucket.name = f"{bucket.name} (archived-{short_id})"
+        bucket.slug = f"{bucket.slug}-archived-{short_id}"
+        db.commit()
+        return {
+            "status": "ARCHIVED",
+            "message": f"Archived '{bucket_name}' while preserving your immutable audit history.",
+        }
+
+    db.delete(bucket)
+    db.commit()
+    return {
+        "status": "DELETED",
+        "message": f"Deleted '{bucket_name}'.",
+    }
+
+
+def allocate_income(
+    db: Session, payload: IncomeAllocateRequest, user_id: str
+) -> IncomeAllocateResponse:
     total_paise = rupees_to_paise(payload.total_rupees)
     seen_ids: set[str] = set()
     alloc_pairs: list[tuple[str, int]] = []
@@ -268,13 +362,14 @@ def allocate_income(db: Session, payload: IncomeAllocateRequest) -> IncomeAlloca
     if not alloc_pairs:
         raise HTTPException(status_code=400, detail="At least one positive allocation is required.")
 
-    buckets = list_buckets(db)
+    buckets = list_buckets(db, user_id)
     bucket_map = {b.id: b for b in buckets}
     for bucket_id, _ in alloc_pairs:
         if bucket_id not in bucket_map:
             raise HTTPException(status_code=404, detail=f"Bucket {bucket_id} not found.")
 
     income_event = IncomeEvent(
+        user_id=user_id,
         source=payload.source.strip(),
         total_paise=total_paise,
         notes=payload.notes,
@@ -288,6 +383,7 @@ def allocate_income(db: Session, payload: IncomeAllocateRequest) -> IncomeAlloca
         bucket.balance_paise += paise
         db.add(
             LedgerEntry(
+                user_id=user_id,
                 bucket_id=bucket.id,
                 entry_type=LedgerEntryType.ALLOCATION,
                 delta_paise=paise,
@@ -298,7 +394,7 @@ def allocate_income(db: Session, payload: IncomeAllocateRequest) -> IncomeAlloca
         )
 
     db.commit()
-    refreshed = list_buckets(db)
+    refreshed = list_buckets(db, user_id)
     return IncomeAllocateResponse(
         income_event_id=income_event.id,
         source=income_event.source,
@@ -311,18 +407,21 @@ def allocate_income(db: Session, payload: IncomeAllocateRequest) -> IncomeAlloca
     )
 
 
-def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateResponse:
+def record_expense(
+    db: Session, payload: ExpenseCreateRequest, user_id: str
+) -> ExpenseCreateResponse:
     amount_paise = rupees_to_paise(payload.amount_rupees)
     bucket = db.get(Bucket, payload.bucket_id)
-    if not bucket:
+    if not bucket or bucket.user_id != user_id or bucket.is_archived:
         raise HTTPException(status_code=404, detail="Primary bucket not found.")
 
     if payload.payment_mode == "cash":
-        return cash_service.record_cash_expense(db, payload, bucket)
+        return cash_service.record_cash_expense(db, payload, bucket, user_id)
 
     if bucket.balance_paise >= amount_paise:
         bucket.balance_paise -= amount_paise
         expense = Expense(
+            user_id=user_id,
             description=payload.description.strip(),
             merchant=payload.merchant.strip() if payload.merchant else None,
             category_hint=payload.category_hint.strip() if payload.category_hint else None,
@@ -335,6 +434,7 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
 
         db.add(
             LedgerEntry(
+                user_id=user_id,
                 bucket_id=bucket.id,
                 entry_type=LedgerEntryType.DEBIT,
                 delta_paise=-amount_paise,
@@ -349,7 +449,7 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
 
         from app.memory import pattern_store
 
-        pattern_store.index_expense_memory(db, expense, bucket.name)
+        pattern_store.index_expense_memory(db, expense, bucket.name, user_id=user_id)
 
         warning = _build_warning(bucket)
         warnings = [warning] if warning else []
@@ -381,6 +481,7 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
     primary_available = bucket.balance_paise
     shortfall = amount_paise - primary_available
     expense = Expense(
+        user_id=user_id,
         description=payload.description.strip(),
         merchant=payload.merchant.strip() if payload.merchant else None,
         category_hint=payload.category_hint.strip() if payload.category_hint else None,
@@ -392,6 +493,7 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
     db.flush()
 
     pending = PendingOverflow(
+        user_id=user_id,
         expense_id=expense.id,
         primary_bucket_id=bucket.id,
         primary_available_paise=primary_available,
@@ -403,7 +505,7 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
     db.refresh(expense)
     db.refresh(pending)
 
-    all_buckets = list_buckets(db)
+    all_buckets = list_buckets(db, user_id)
     fallbacks = _rank_fallback_options(all_buckets, bucket.id, shortfall)
 
     if primary_available > 0:
@@ -443,10 +545,10 @@ def record_expense(db: Session, payload: ExpenseCreateRequest) -> ExpenseCreateR
 
 
 def resolve_overflow(
-    db: Session, pending_id: str, payload: ResolveOverflowRequest
+    db: Session, pending_id: str, payload: ResolveOverflowRequest, user_id: str
 ) -> ResolveOverflowResponse:
     pending = db.get(PendingOverflow, pending_id)
-    if not pending:
+    if not pending or pending.user_id != user_id:
         raise HTTPException(status_code=404, detail="Pending overflow request not found.")
     if pending.status != "PENDING":
         raise HTTPException(
@@ -464,7 +566,7 @@ def resolve_overflow(
         expense.status = ExpenseStatus.CANCELLED
         db.commit()
         db.refresh(expense)
-        buckets = list_buckets(db)
+        buckets = list_buckets(db, user_id)
         return ResolveOverflowResponse(
             status="CANCELLED",
             expense=ExpenseOut(
@@ -511,7 +613,7 @@ def resolve_overflow(
         seen_ids.add(item.bucket_id)
 
         fb_bucket = db.get(Bucket, item.bucket_id)
-        if not fb_bucket:
+        if not fb_bucket or fb_bucket.user_id != user_id or fb_bucket.is_archived:
             raise HTTPException(status_code=404, detail=f"Bucket {item.bucket_id} not found.")
         paise = rupees_to_paise(item.amount_rupees)
         if fb_bucket.balance_paise < paise:
@@ -539,6 +641,7 @@ def resolve_overflow(
         primary_bucket.balance_paise -= pending.primary_available_paise
         db.add(
             LedgerEntry(
+                user_id=user_id,
                 bucket_id=primary_bucket.id,
                 entry_type=LedgerEntryType.DEBIT,
                 delta_paise=-pending.primary_available_paise,
@@ -553,6 +656,7 @@ def resolve_overflow(
         fb_bucket.balance_paise -= paise
         db.add(
             LedgerEntry(
+                user_id=user_id,
                 bucket_id=fb_bucket.id,
                 entry_type=LedgerEntryType.FALLBACK_DEBIT,
                 delta_paise=-paise,
@@ -578,8 +682,8 @@ def resolve_overflow(
     db.refresh(expense)
     from app.memory import pattern_store
 
-    pattern_store.index_expense_memory(db, expense, primary_bucket.name)
-    all_buckets = list_buckets(db)
+    pattern_store.index_expense_memory(db, expense, primary_bucket.name, user_id=user_id)
+    all_buckets = list_buckets(db, user_id)
     fb_names = ", ".join(f"{b.name} ({format_inr(p)})" for b, p in fallback_pairs)
     return ResolveOverflowResponse(
         status="COMMITTED",
@@ -604,10 +708,10 @@ def resolve_overflow(
     )
 
 
-def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
+def revert_expense(db: Session, expense_id: str, user_id: str) -> RevertExpenseResponse:
     """Compensate a committed expense by writing REVERSAL ledger entries to all affected buckets."""
     expense = db.get(Expense, expense_id)
-    if not expense:
+    if not expense or expense.user_id != user_id:
         raise HTTPException(status_code=404, detail="Expense not found.")
     if expense.status == ExpenseStatus.REVERSED:
         raise HTTPException(status_code=409, detail="Expense has already been reverted.")
@@ -622,7 +726,7 @@ def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
         raise HTTPException(status_code=404, detail="Primary bucket not found.")
 
     if expense.payment_mode == "cash":
-        all_buckets_out = [to_bucket_out(b) for b in list_buckets(db)]
+        all_buckets_out = [to_bucket_out(b) for b in list_buckets(db, user_id)]
         return cash_service.revert_cash_expense(
             db, expense, primary_bucket, all_buckets_out
         )
@@ -653,6 +757,7 @@ def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
         b.balance_paise += credit_paise
         db.add(
             LedgerEntry(
+                user_id=user_id,
                 bucket_id=b.id,
                 entry_type=LedgerEntryType.REVERSAL,
                 delta_paise=credit_paise,
@@ -669,7 +774,7 @@ def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
     from app.memory import pattern_store
 
     pattern_store.remove_expense_memory(db, expense.id)
-    all_buckets = list_buckets(db)
+    all_buckets = list_buckets(db, user_id)
     restored_summary = ", ".join(restored_parts)
     return RevertExpenseResponse(
         status="REVERSED",
@@ -693,13 +798,22 @@ def revert_expense(db: Session, expense_id: str) -> RevertExpenseResponse:
     )
 
 
-def transfer_between_buckets(db: Session, payload: TransferRequest) -> list[BucketOut]:
+def transfer_between_buckets(
+    db: Session, payload: TransferRequest, user_id: str
+) -> list[BucketOut]:
     if payload.from_bucket_id == payload.to_bucket_id:
         raise HTTPException(status_code=400, detail="Source and target buckets must differ.")
 
     src = db.get(Bucket, payload.from_bucket_id)
     dst = db.get(Bucket, payload.to_bucket_id)
-    if not src or not dst:
+    if (
+        not src
+        or not dst
+        or src.user_id != user_id
+        or dst.user_id != user_id
+        or src.is_archived
+        or dst.is_archived
+    ):
         raise HTTPException(status_code=404, detail="Source or destination bucket not found.")
 
     paise = rupees_to_paise(payload.amount_rupees)
@@ -713,6 +827,7 @@ def transfer_between_buckets(db: Session, payload: TransferRequest) -> list[Buck
     dst.balance_paise += paise
     db.add(
         LedgerEntry(
+            user_id=user_id,
             bucket_id=src.id,
             entry_type=LedgerEntryType.TRANSFER_OUT,
             delta_paise=-paise,
@@ -722,6 +837,7 @@ def transfer_between_buckets(db: Session, payload: TransferRequest) -> list[Buck
     )
     db.add(
         LedgerEntry(
+            user_id=user_id,
             bucket_id=dst.id,
             entry_type=LedgerEntryType.TRANSFER_IN,
             delta_paise=paise,
@@ -730,15 +846,16 @@ def transfer_between_buckets(db: Session, payload: TransferRequest) -> list[Buck
         )
     )
     db.commit()
-    buckets = list_buckets(db)
+    buckets = list_buckets(db, user_id)
     return [to_bucket_out(b) for b in buckets]
 
 
-def list_expenses(db: Session, limit: int = 50) -> list[ExpenseOut]:
+def list_expenses(db: Session, user_id: str, limit: int = 50) -> list[ExpenseOut]:
     stmt = (
         select(Expense, Bucket.name, CashLot.source)
         .join(Bucket, Expense.primary_bucket_id == Bucket.id)
         .outerjoin(CashLot, Expense.cash_lot_id == CashLot.id)
+        .where(Expense.user_id == user_id)
         .order_by(desc(Expense.created_at))
         .limit(limit)
     )
@@ -762,13 +879,13 @@ def list_expenses(db: Session, limit: int = 50) -> list[ExpenseOut]:
     ]
 
 
-def list_pending_overflows(db: Session) -> list[PendingOverflowOut]:
-    buckets = list_buckets(db)
+def list_pending_overflows(db: Session, user_id: str) -> list[PendingOverflowOut]:
+    buckets = list_buckets(db, user_id)
     bucket_map = {b.id: b for b in buckets}
     stmt = (
         select(PendingOverflow, Expense)
         .join(Expense, PendingOverflow.expense_id == Expense.id)
-        .where(PendingOverflow.status == "PENDING")
+        .where(PendingOverflow.user_id == user_id, PendingOverflow.status == "PENDING")
         .order_by(desc(PendingOverflow.created_at))
     )
     rows = db.execute(stmt).all()
@@ -794,10 +911,11 @@ def list_pending_overflows(db: Session) -> list[PendingOverflowOut]:
     return result
 
 
-def list_ledger_entries(db: Session, limit: int = 50) -> list[LedgerEntryOut]:
+def list_ledger_entries(db: Session, user_id: str, limit: int = 50) -> list[LedgerEntryOut]:
     stmt = (
         select(LedgerEntry, Bucket.name)
         .join(Bucket, LedgerEntry.bucket_id == Bucket.id)
+        .where(LedgerEntry.user_id == user_id)
         .order_by(desc(LedgerEntry.created_at))
         .limit(limit)
     )
@@ -817,15 +935,15 @@ def list_ledger_entries(db: Session, limit: int = 50) -> list[LedgerEntryOut]:
     ]
 
 
-def get_dashboard_summary(db: Session) -> DashboardSummaryOut:
-    buckets = list_buckets(db)
+def get_dashboard_summary(db: Session, user_id: str) -> DashboardSummaryOut:
+    buckets = list_buckets(db, user_id)
     total_allocated = sum(b.allocated_paise for b in buckets)
     total_balance = sum(b.balance_paise for b in buckets)
     total_spent = max(0, total_allocated - total_balance)
-    pending = list_pending_overflows(db)
-    expenses = list_expenses(db, limit=25)
-    cash_lots = cash_service.list_cash_lots(db, include_empty=True)
-    total_cash = cash_service.total_cash_paise(db)
+    pending = list_pending_overflows(db, user_id)
+    expenses = list_expenses(db, user_id, limit=25)
+    cash_lots = cash_service.list_cash_lots(db, user_id, include_empty=True)
+    total_cash = cash_service.total_cash_paise(db, user_id)
     return DashboardSummaryOut(
         total_allocated_rupees=paise_to_rupees(total_allocated),
         total_balance_rupees=paise_to_rupees(total_balance),
@@ -838,7 +956,9 @@ def get_dashboard_summary(db: Session) -> DashboardSummaryOut:
     )
 
 
-def get_dashboard_analytics(db: Session, days: int = 14) -> DashboardAnalyticsOut:
+def get_dashboard_analytics(
+    db: Session, user_id: str, days: int = 14
+) -> DashboardAnalyticsOut:
     """Compute exact per-day spend series and bucket burn breakdown for charts."""
     today = datetime.now(timezone.utc).date()
     start_date = today - timedelta(days=days - 1)
@@ -847,6 +967,7 @@ def get_dashboard_analytics(db: Session, days: int = 14) -> DashboardAnalyticsOu
     committed = list(
         db.scalars(
             select(Expense).where(
+                Expense.user_id == user_id,
                 Expense.status == ExpenseStatus.COMMITTED,
                 Expense.incurred_at >= start_dt,
             )
@@ -892,7 +1013,7 @@ def get_dashboard_analytics(db: Session, days: int = 14) -> DashboardAnalyticsOu
     avg_paise = total_period_paise // days if days > 0 else 0
     today_paise = daily_paise.get(today, 0)
 
-    buckets = list_buckets(db)
+    buckets = list_buckets(db, user_id)
     total_spent_all_paise = sum(
         max(0, b.allocated_paise - b.balance_paise) for b in buckets
     )
@@ -927,9 +1048,12 @@ def get_dashboard_analytics(db: Session, days: int = 14) -> DashboardAnalyticsOu
     )
 
 
-def verify_ledger_invariants(db: Session) -> bool:
+def verify_ledger_invariants(db: Session, user_id: str | None = None) -> bool:
     """Verify every bucket's balance equals the exact sum of its immutable ledger entries."""
-    buckets = list_buckets(db)
+    stmt = select(Bucket)
+    if user_id:
+        stmt = stmt.where(Bucket.user_id == user_id)
+    buckets = list(db.scalars(stmt).all())
     for bucket in buckets:
         if bucket.balance_paise < 0:
             raise AssertionError(f"Negative balance detected in {bucket.name}")
@@ -942,4 +1066,4 @@ def verify_ledger_invariants(db: Session) -> bool:
             raise AssertionError(
                 f"Ledger mismatch for {bucket.name}: sum={entry_sum} vs balance={bucket.balance_paise}"
             )
-    return cash_service.verify_cash_invariants(db)
+    return cash_service.verify_cash_invariants(db, user_id=user_id)

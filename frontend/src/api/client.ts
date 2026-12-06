@@ -1,6 +1,8 @@
 import type {
   AgentChatResponse,
   AgentStatus,
+  AuthResponse,
+  AuthUser,
   Bucket,
   BucketKind,
   CashLot,
@@ -16,12 +18,38 @@ import type {
 const API_HOST =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 const API_BASE = `${API_HOST}/api/v1`;
+const TOKEN_KEY = "finagent_token";
+
+export function getStoredToken(): string | null {
+  return typeof window !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
+}
+
+export function setStoredToken(token: string): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(TOKEN_KEY, token);
+  }
+}
+
+export function clearStoredToken(): void {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = getStoredToken();
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options?.headers ?? {}),
+    },
     ...options,
   });
+  if (res.status === 401 && typeof window !== "undefined") {
+    clearStoredToken();
+    window.dispatchEvent(new Event("finagent:unauthorized"));
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail ?? `Request failed (${res.status})`);
@@ -30,6 +58,20 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  register: (payload: { email: string; full_name: string; password: string }) =>
+    request<AuthResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    request<AuthResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: () => request<AuthUser>("/auth/me"),
+
   getSummary: () => request<DashboardSummary>("/dashboard/summary"),
 
   getAnalytics: (days = 14) =>
@@ -160,10 +202,16 @@ export const api = {
     if (fallbackTranscript) {
       formData.append("fallback_transcript", fallbackTranscript);
     }
+    const token = getStoredToken();
     const res = await fetch(`${API_BASE}/agent/voice`, {
       method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: formData,
     });
+    if (res.status === 401 && typeof window !== "undefined") {
+      clearStoredToken();
+      window.dispatchEvent(new Event("finagent:unauthorized"));
+    }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail ?? `Voice upload failed (${res.status})`);
@@ -194,4 +242,13 @@ export const api = {
     request<ReminderStatus>("/reminders/dismiss", {
       method: "POST",
     }),
+
+  deleteBucket: (bucketId: string, transferToBucketId?: string) => {
+    const q = transferToBucketId
+      ? `?transfer_to_bucket_id=${encodeURIComponent(transferToBucketId)}`
+      : "";
+    return request<{ status: string; message: string }>(`/buckets/${bucketId}${q}`, {
+      method: "DELETE",
+    });
+  },
 };

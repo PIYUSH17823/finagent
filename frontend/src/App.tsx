@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowDownRight, Bell, Bot, Eye, EyeOff, Smartphone, Wallet } from "lucide-react";
-import { api } from "./api/client";
+import { api, clearStoredToken, getStoredToken } from "./api/client";
 import {
   EditBucketDrawer,
   ExpenseDrawer,
@@ -9,6 +9,7 @@ import {
 } from "./components/ActionDrawers";
 import { AgentChatPanel } from "./components/AgentChatPanel";
 import { AllocationChart } from "./components/AllocationChart";
+import { AuthScreen } from "./components/AuthScreen";
 import { BucketGrid } from "./components/BucketGrid";
 import { CashWalletSection } from "./components/CashWalletSection";
 import { DailySpendChart } from "./components/DailySpendChart";
@@ -25,6 +26,7 @@ import { TransactionsTable } from "./components/TransactionsTable";
 import { useViewportMode } from "./hooks/useViewportMode";
 import type {
   AgentStatus,
+  AuthUser,
   Bucket,
   BucketKind,
   DashboardAnalytics,
@@ -35,6 +37,8 @@ import type {
 
 export default function App() {
   const { activeMode, setOverride } = useViewportMode();
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
@@ -85,8 +89,44 @@ export default function App() {
   }
 
   useEffect(() => {
-    void refreshAll(analyticsDays);
+    function onUnauthorized() {
+      setAuthUser(null);
+      setSummary(null);
+      setLoading(false);
+    }
+    window.addEventListener("finagent:unauthorized", onUnauthorized);
+
+    async function bootstrap() {
+      const token = getStoredToken();
+      if (!token) {
+        setAuthChecking(false);
+        setLoading(false);
+        return;
+      }
+      try {
+        const me = await api.getMe();
+        setAuthUser(me);
+        await refreshAll(analyticsDays);
+      } catch {
+        clearStoredToken();
+        setAuthUser(null);
+        setLoading(false);
+      } finally {
+        setAuthChecking(false);
+      }
+    }
+    void bootstrap();
+    return () => window.removeEventListener("finagent:unauthorized", onUnauthorized);
   }, []);
+
+  function handleLogout() {
+    clearStoredToken();
+    setAuthUser(null);
+    setSummary(null);
+    setAnalytics(null);
+    setLedgerEntries([]);
+    setReminder(null);
+  }
 
   async function handleChangeAnalyticsDays(nextDays: number) {
     setAnalyticsDays(nextDays);
@@ -272,6 +312,26 @@ export default function App() {
     setNewBucketOpen(true);
   }
 
+  if (authChecking) {
+    return (
+      <div className="content">
+        <p className="muted">Checking FinAgent session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <AuthScreen
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setLoading(true);
+          void refreshAll(analyticsDays);
+        }}
+      />
+    );
+  }
+
   if (loading || !summary) {
     return (
       <div className="content">
@@ -340,14 +400,17 @@ export default function App() {
           onOpenReminder={() => setReminderOpen(true)}
           onDismissReminder={handleDismissReminder}
           onSwitchToPC={() => setOverride("pc")}
+          onLogout={handleLogout}
         />
       ) : (
         <div className="app-shell">
           <Sidebar
+            user={authUser}
             activeTab={activeTab}
             onSelectTab={setActiveTab}
             onOpenNewBucket={() => openNewBucket("flexible")}
             onSwitchToPhone={() => setOverride("phone")}
+            onLogout={handleLogout}
             pendingCount={summary.pending_overflows.length}
           />
 
@@ -639,6 +702,7 @@ export default function App() {
 
       <EditBucketDrawer
         bucket={editingBucket}
+        allBuckets={summary.buckets}
         isMobile={isMobile}
         onClose={() => setEditingBucket(null)}
         onSave={async (id, payload) => {
@@ -651,6 +715,15 @@ export default function App() {
             await refreshAll();
           } catch (err) {
             notify("error", err instanceof Error ? err.message : "Failed to update bucket.");
+          }
+        }}
+        onDelete={async (id, transferToBucketId) => {
+          try {
+            const res = await api.deleteBucket(id, transferToBucketId);
+            notify("info", res.message);
+            await refreshAll();
+          } catch (err) {
+            notify("error", err instanceof Error ? err.message : "Failed to delete bucket.");
           }
         }}
       />

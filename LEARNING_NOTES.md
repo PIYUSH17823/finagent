@@ -65,3 +65,17 @@
 ### 3. Single-Container Cloud Run + Supabase PostgreSQL
 - Root [`Dockerfile`](Dockerfile) builds the React (`frontend/dist`) bundle in Stage 1 and copies it into `backend/static/` in Stage 2 so **one Cloud Run container** serves both the HTTPS frontend (required for phone microphone `SpeechRecognition` / `MediaRecorder`) and FastAPI API with zero CORS headaches.
 - [`database.py`](backend/app/core/database.py) normalizes `postgres://` / `postgresql://` URLs to `postgresql+psycopg2://` with `pool_pre_ping=True` so Supabase's IPv4 Session/Transaction Pooler works reliably across serverless cold starts.
+
+---
+
+## Phase 5: Multi-User SaaS Auth, Tenant Isolation & Goal Archiving
+
+### 1. Zero-Dependency PBKDF2 + HS256 JWT Authentication
+- [`security.py`](backend/app/core/security.py) uses Python's standard-library `hashlib.pbkdf2_hmac` (120,000 SHA-256 iterations with random per-user salt) and HMAC-SHA256 JWTs (`get_current_user` FastAPI dependency), avoiding fragile C-extension build issues on newer Python versions.
+- Every protected endpoint requires `Authorization: Bearer <token>`, and [`auth.py`](backend/app/api/routes/auth.py) migrates any pre-SaaS (`user_id IS NULL`) rows cleanly to the first registered user so nothing logged in single-user mode is lost.
+
+### 2. Strict `user_id` Tenant Isolation & Composite Constraints
+- All 10 domain tables (`buckets`, `income_events`, `expenses`, `cash_lots`, `cash_ledger_entries`, `ledger_entries`, `pending_overflows`, `pattern_memories`, `reminder_preferences`, `check_in_logs`) are scoped by `user_id`, and `buckets` uses composite uniqueness `(user_id, name)` / `(user_id, slug)` so multiple users can independently own `"Normal Expense"` or `"Goa Trip"`.
+
+### 3. Safe Goal / Bucket Deletion Without Breaking Audit History
+- [`ledger_service.py`](backend/app/services/ledger_service.py) (`delete_bucket`) hard-deletes unused buckets (`0` ledger/expense rows), and for buckets with history or remaining funds it atomically transfers remaining balance to a chosen bucket (`TRANSFER_OUT`/`TRANSFER_IN`) and soft-archives (`is_archived = True`) so immutable ledger invariants always hold.

@@ -23,17 +23,26 @@ def _normalize_merchant_key(exp: Expense) -> str:
     return " ".join(words[:2]).title() if words else exp.description.strip().title()
 
 
-def build_coaching_report(db: Session, period_days: int = 30) -> CoachingReportOut:
+def build_coaching_report(
+    db: Session, user_id: str, period_days: int = 30
+) -> CoachingReportOut:
     """Compute exact behavioral spending patterns, runway risks, and goal pace checks."""
     now = datetime.now(timezone.utc)
     start_dt = now - timedelta(days=period_days)
 
-    buckets = list(db.scalars(select(Bucket).order_by(Bucket.created_at)).all())
+    buckets = list(
+        db.scalars(
+            select(Bucket)
+            .where(Bucket.user_id == user_id, Bucket.is_archived == False)  # noqa: E712
+            .order_by(Bucket.created_at)
+        ).all()
+    )
     bucket_map = {b.id: b for b in buckets}
 
     committed = list(
         db.scalars(
             select(Expense).where(
+                Expense.user_id == user_id,
                 Expense.status == ExpenseStatus.COMMITTED,
                 Expense.incurred_at >= start_dt,
             )
@@ -44,7 +53,7 @@ def build_coaching_report(db: Session, period_days: int = 30) -> CoachingReportO
     for exp in committed:
         b = bucket_map.get(exp.primary_bucket_id)
         if b:
-            pattern_store.index_expense_memory(db, exp, b.name)
+            pattern_store.index_expense_memory(db, exp, b.name, user_id=user_id)
 
     total_paise = sum(e.amount_paise for e in committed)
 
@@ -273,7 +282,7 @@ def build_coaching_report(db: Session, period_days: int = 30) -> CoachingReportO
     for tip in recommendations[:2]:
         if tip.severity in ("alert", "tip") and committed:
             pattern_store.save_insight_memory(
-                db, tip.title, tip.detail, {"severity": tip.severity}
+                db, tip.title, tip.detail, {"severity": tip.severity}, user_id=user_id
             )
 
     headline = (
@@ -293,5 +302,5 @@ def build_coaching_report(db: Session, period_days: int = 30) -> CoachingReportO
         bucket_runways=runways,
         goal_paces=goal_paces,
         recommendations=recommendations,
-        memory_count=pattern_store.count_memories(db),
+        memory_count=pattern_store.count_memories(db, user_id=user_id),
     )

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ArrowLeftRight, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Sparkles, Trash2, X } from "lucide-react";
 import type { Bucket, BucketKind, CashLot } from "../types/finance";
 import { formatINR } from "../utils/format";
 
@@ -618,6 +618,7 @@ export function NewBucketDrawer({
 
 interface EditBucketDrawerProps {
   bucket: Bucket | null;
+  allBuckets: Bucket[];
   isMobile?: boolean;
   onClose: () => void;
   onSave: (
@@ -631,13 +632,16 @@ interface EditBucketDrawerProps {
       goal_deadline?: string | null;
     }
   ) => Promise<void>;
+  onDelete: (bucketId: string, transferToBucketId?: string) => Promise<void>;
 }
 
 export function EditBucketDrawer({
   bucket,
+  allBuckets,
   isMobile = false,
   onClose,
   onSave,
+  onDelete,
 }: EditBucketDrawerProps) {
   const [name, setName] = useState("");
   const [splitPct, setSplitPct] = useState("0");
@@ -645,6 +649,10 @@ export function EditBucketDrawer({
   const [isHidden, setIsHidden] = useState(false);
   const [target, setTarget] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [transferToId, setTransferToId] = useState("");
+
+  const otherBuckets = allBuckets.filter((b) => b.id !== bucket?.id);
 
   useEffect(() => {
     if (!bucket) return;
@@ -654,7 +662,9 @@ export function EditBucketDrawer({
     setIsHidden(bucket.is_hidden);
     setTarget(bucket.goal_target_rupees ? String(bucket.goal_target_rupees) : "");
     setDeadline(bucket.goal_deadline ?? "");
-  }, [bucket]);
+    setConfirmDelete(false);
+    setTransferToId(allBuckets.find((b) => b.id !== bucket.id)?.id ?? "");
+  }, [bucket, allBuckets]);
 
   if (!bucket) return null;
 
@@ -749,6 +759,84 @@ export function EditBucketDrawer({
             Save Changes
           </button>
         </form>
+
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: "1px solid var(--border-subtle)",
+          }}
+        >
+          {!confirmDelete ? (
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ width: "100%", padding: "10px 12px" }}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 size={14} /> Delete / Archive {bucket.kind === "goal" ? "Goal" : "Bucket"}
+            </button>
+          ) : (
+            <div
+              style={{
+                background: "#fff1f2",
+                border: "1px solid #fecdd3",
+                borderRadius: 12,
+                padding: 12,
+              }}
+            >
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#9f1239", marginBottom: 6 }}>
+                Confirm removal of “{bucket.name}”
+              </div>
+              {bucket.balance_rupees > 0 ? (
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label style={{ color: "#881337" }}>
+                    Move remaining {formatINR(bucket.balance_rupees)} to:
+                  </label>
+                  <select
+                    className="select"
+                    value={transferToId}
+                    onChange={(e) => setTransferToId(e.target.value)}
+                  >
+                    {otherBuckets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({formatINR(b.balance_rupees)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: "#881337", marginBottom: 10 }}>
+                  Unused buckets are deleted; buckets with past history are archived safely.
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ flex: 1 }}
+                  disabled={bucket.balance_rupees > 0 && !transferToId}
+                  onClick={async () => {
+                    await onDelete(
+                      bucket.id,
+                      bucket.balance_rupees > 0 ? transferToId : undefined
+                    );
+                    onClose();
+                  }}
+                >
+                  Confirm Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -66,10 +66,11 @@ def _lot_to_out(db: Session, lot: CashLot) -> CashLotOut:
     )
 
 
-def receive_cash(db: Session, payload: CashReceiveRequest) -> CashLotOut:
+def receive_cash(db: Session, payload: CashReceiveRequest, user_id: str) -> CashLotOut:
     """Create a traceable physical CashLot and write an immutable RECEIPT entry."""
     amount_paise = rupees_to_paise(payload.amount_rupees)
     lot = CashLot(
+        user_id=user_id,
         source=payload.source.strip(),
         purpose=payload.purpose.strip() if payload.purpose else None,
         initial_paise=amount_paise,
@@ -80,6 +81,7 @@ def receive_cash(db: Session, payload: CashReceiveRequest) -> CashLotOut:
 
     db.add(
         CashLedgerEntry(
+            user_id=user_id,
             cash_lot_id=lot.id,
             entry_type=CashEntryType.RECEIPT,
             delta_paise=amount_paise,
@@ -92,25 +94,29 @@ def receive_cash(db: Session, payload: CashReceiveRequest) -> CashLotOut:
     return _lot_to_out(db, lot)
 
 
-def list_cash_lots(db: Session, include_empty: bool = True) -> list[CashLotOut]:
-    stmt = select(CashLot).order_by(desc(CashLot.created_at))
+def list_cash_lots(db: Session, user_id: str, include_empty: bool = True) -> list[CashLotOut]:
+    stmt = select(CashLot).where(CashLot.user_id == user_id).order_by(desc(CashLot.created_at))
     if not include_empty:
         stmt = stmt.where(CashLot.remaining_paise > 0)
     lots = list(db.scalars(stmt).all())
     return [_lot_to_out(db, lot) for lot in lots]
 
 
-def total_cash_paise(db: Session) -> int:
-    val = db.scalar(select(func.coalesce(func.sum(CashLot.remaining_paise), 0)))
+def total_cash_paise(db: Session, user_id: str) -> int:
+    val = db.scalar(
+        select(func.coalesce(func.sum(CashLot.remaining_paise), 0)).where(
+            CashLot.user_id == user_id
+        )
+    )
     return int(val or 0)
 
 
 def _resolve_target_lot(
-    db: Session, cash_lot_id: str | None, source_hint: str | None
+    db: Session, user_id: str, cash_lot_id: str | None, source_hint: str | None
 ) -> CashLot | None:
     if cash_lot_id:
         lot = db.get(CashLot, cash_lot_id)
-        if not lot:
+        if not lot or lot.user_id != user_id:
             raise HTTPException(status_code=404, detail="Selected cash lot not found.")
         return lot
     if source_hint:
@@ -118,7 +124,7 @@ def _resolve_target_lot(
         active_lots = list(
             db.scalars(
                 select(CashLot)
-                .where(CashLot.remaining_paise > 0)
+                .where(CashLot.user_id == user_id, CashLot.remaining_paise > 0)
                 .order_by(asc(CashLot.created_at))
             ).all()
         )
@@ -133,12 +139,12 @@ def _resolve_target_lot(
 
 
 def record_cash_expense(
-    db: Session, payload: ExpenseCreateRequest, category_bucket: Bucket
+    db: Session, payload: ExpenseCreateRequest, category_bucket: Bucket, user_id: str
 ) -> ExpenseCreateResponse:
     """Deduct a physical cash expense via named CashLot or FIFO without touching salary buckets."""
     amount_paise = rupees_to_paise(payload.amount_rupees)
     explicit_lot = _resolve_target_lot(
-        db, payload.cash_lot_id, payload.cash_source_hint
+        db, user_id, payload.cash_lot_id, payload.cash_source_hint
     )
 
     deductions: list[tuple[CashLot, int]] = []
@@ -157,7 +163,7 @@ def record_cash_expense(
         fifo_lots = list(
             db.scalars(
                 select(CashLot)
-                .where(CashLot.remaining_paise > 0)
+                .where(CashLot.user_id == user_id, CashLot.remaining_paise > 0)
                 .order_by(asc(CashLot.created_at))
             ).all()
         )
@@ -180,6 +186,7 @@ def record_cash_expense(
 
     primary_lot = deductions[0][0]
     expense = Expense(
+        user_id=user_id,
         description=payload.description.strip(),
         merchant=payload.merchant.strip() if payload.merchant else None,
         category_hint=payload.category_hint.strip() if payload.category_hint else None,
@@ -197,6 +204,7 @@ def record_cash_expense(
         lot.remaining_paise -= take_paise
         db.add(
             CashLedgerEntry(
+                user_id=user_id,
                 cash_lot_id=lot.id,
                 entry_type=CashEntryType.SPEND,
                 delta_paise=-take_paise,
@@ -214,7 +222,7 @@ def record_cash_expense(
 
     from app.memory import pattern_store
 
-    pattern_store.index_expense_memory(db, expense, category_bucket.name)
+    pattern_store.index_expense_memory(db, expense, category_bucket.name, user_id=user_id)
 
     source_label = ", ".join(l.source for l, _ in deductions)
     message = (
@@ -269,6 +277,7 @@ def revert_cash_expense(
         lot.remaining_paise += credit_paise
         db.add(
             CashLedgerEntry(
+                user_id=expense.user_id,
                 cash_lot_id=lot.id,
                 entry_type=CashEntryType.REVERSAL,
                 delta_paise=credit_paise,
@@ -310,9 +319,12 @@ def revert_cash_expense(
     )
 
 
-def verify_cash_invariants(db: Session) -> bool:
+def verify_cash_invariants(db: Session, user_id: str | None = None) -> bool:
     """Verify every CashLot remaining balance equals exact sum of its CashLedgerEntry rows."""
-    lots = list(db.scalars(select(CashLot)).all())
+    stmt = select(CashLot)
+    if user_id:
+        stmt = stmt.where(CashLot.user_id == user_id)
+    lots = list(db.scalars(stmt).all())
     for lot in lots:
         if lot.remaining_paise < 0:
             raise AssertionError(f"Negative cash balance detected in {lot.source}")

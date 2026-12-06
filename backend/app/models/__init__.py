@@ -15,6 +15,7 @@ from app.models.ledger import (
 )
 from app.models.memory import PatternMemory
 from app.models.reminder import CheckInLog, ReminderPreference
+from app.models.user import User
 
 __all__ = [
     "Bucket",
@@ -31,4 +32,5 @@ __all__ = [
     "PatternMemory",
     "PendingOverflow",
     "ReminderPreference",
+    "User",
 ]

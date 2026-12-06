@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, JSON, String, Text
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -24,6 +24,9 @@ class PatternMemory(Base):
     __tablename__ = "pattern_memories"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     memory_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     source_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)

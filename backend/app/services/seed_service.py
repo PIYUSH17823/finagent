@@ -71,11 +71,17 @@ DEFAULT_BUCKETS = [
 ]
 
 
-def seed_default_buckets(db: Session) -> list[Bucket]:
-    """Create starter allocation buckets once if the buckets table is empty."""
-    count = db.scalar(select(func.count(Bucket.id)))
+def seed_default_buckets(db: Session, user_id: str) -> list[Bucket]:
+    """Create starter allocation buckets once for a user if they have none."""
+    count = db.scalar(select(func.count(Bucket.id)).where(Bucket.user_id == user_id))
     if count and count > 0:
-        return list(db.scalars(select(Bucket).order_by(Bucket.created_at)).all())
+        return list(
+            db.scalars(
+                select(Bucket)
+                .where(Bucket.user_id == user_id, Bucket.is_archived == False)  # noqa: E712
+                .order_by(Bucket.created_at)
+            ).all()
+        )
 
     today = date.today()
     created: list[Bucket] = []
@@ -86,6 +92,7 @@ def seed_default_buckets(db: Session) -> list[Bucket]:
             else None
         )
         bucket = Bucket(
+            user_id=user_id,
             name=item["name"],
             slug=item["slug"],
             kind=item["kind"],

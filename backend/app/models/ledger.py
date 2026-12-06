@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -68,10 +69,17 @@ class Bucket(Base):
     """An allocation bucket (e.g. Parents, Fuel, Normal Expense, Ring for GF)."""
 
     __tablename__ = "buckets"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_bucket_user_name"),
+        UniqueConstraint("user_id", "slug", name="uq_bucket_user_slug"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
-    slug: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    slug: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     kind: Mapped[BucketKind] = mapped_column(
         Enum(BucketKind), nullable=False, default=BucketKind.FLEXIBLE
     )
@@ -81,6 +89,7 @@ class Bucket(Base):
     default_split_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     is_protected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     goal_target_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     goal_deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -97,6 +106,9 @@ class IncomeEvent(Base):
     __tablename__ = "income_events"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     source: Mapped[str] = mapped_column(String(120), nullable=False)
     total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -109,6 +121,9 @@ class Expense(Base):
     __tablename__ = "expenses"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     description: Mapped[str] = mapped_column(String(255), nullable=False)
     merchant: Mapped[str | None] = mapped_column(String(120), nullable=True)
     category_hint: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -137,6 +152,9 @@ class CashLot(Base):
     __tablename__ = "cash_lots"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     source: Mapped[str] = mapped_column(String(120), nullable=False)
     purpose: Mapped[str | None] = mapped_column(String(255), nullable=True)
     initial_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -152,6 +170,9 @@ class CashLedgerEntry(Base):
     __tablename__ = "cash_ledger_entries"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     cash_lot_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("cash_lots.id"), nullable=False, index=True
     )
@@ -173,6 +194,9 @@ class LedgerEntry(Base):
     __tablename__ = "ledger_entries"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     bucket_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("buckets.id"), nullable=False, index=True
     )
@@ -197,6 +221,9 @@ class PendingOverflow(Base):
     __tablename__ = "pending_overflows"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     expense_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("expenses.id"), unique=True, nullable=False
     )

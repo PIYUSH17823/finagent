@@ -46,21 +46,43 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Create database tables if they do not yet exist and apply lightweight additive columns."""
-    from app.models import ledger, memory, reminder  # noqa: F401
+    from app.models import ledger, memory, reminder, user  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
-    if "buckets" in tables:
-        cols = {c["name"] for c in inspector.get_columns("buckets")}
-        if "is_hidden" not in cols:
-            with engine.begin() as conn:
+    is_postgres = engine.dialect.name == "postgresql"
+
+    tenant_tables = [
+        "buckets",
+        "income_events",
+        "expenses",
+        "cash_lots",
+        "cash_ledger_entries",
+        "ledger_entries",
+        "pending_overflows",
+        "pattern_memories",
+        "reminder_preferences",
+        "check_in_logs",
+    ]
+
+    with engine.begin() as conn:
+        if "buckets" in tables:
+            cols = {c["name"] for c in inspector.get_columns("buckets")}
+            if "is_hidden" not in cols:
                 conn.execute(
                     text("ALTER TABLE buckets ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT false")
                 )
-    if "expenses" in tables:
-        exp_cols = {c["name"] for c in inspector.get_columns("expenses")}
-        with engine.begin() as conn:
+            if "is_archived" not in cols:
+                conn.execute(
+                    text("ALTER TABLE buckets ADD COLUMN is_archived BOOLEAN NOT NULL DEFAULT false")
+                )
+            if is_postgres:
+                conn.execute(text("ALTER TABLE buckets DROP CONSTRAINT IF EXISTS buckets_name_key"))
+                conn.execute(text("ALTER TABLE buckets DROP CONSTRAINT IF EXISTS buckets_slug_key"))
+
+        if "expenses" in tables:
+            exp_cols = {c["name"] for c in inspector.get_columns("expenses")}
             if "payment_mode" not in exp_cols:
                 conn.execute(
                     text("ALTER TABLE expenses ADD COLUMN payment_mode VARCHAR(20) NOT NULL DEFAULT 'bucket'")
@@ -69,3 +91,9 @@ def init_db() -> None:
                 conn.execute(
                     text("ALTER TABLE expenses ADD COLUMN cash_lot_id VARCHAR(36)")
                 )
+
+        for tbl in tenant_tables:
+            if tbl in tables:
+                t_cols = {c["name"] for c in inspector.get_columns(tbl)}
+                if "user_id" not in t_cols:
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN user_id VARCHAR(36)"))

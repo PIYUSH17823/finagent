@@ -17,9 +17,9 @@ from app.schemas.ledger import (
 from app.services import cash_service, ledger_service
 
 
-def resolve_bucket_by_ref(db: Session, bucket_ref: str) -> Bucket:
+def resolve_bucket_by_ref(db: Session, bucket_ref: str, user_id: str) -> Bucket:
     """Resolve a bucket by exact ID, slug, name, or partial case-insensitive match."""
-    buckets = ledger_service.list_buckets(db)
+    buckets = ledger_service.list_buckets(db, user_id)
     ref = bucket_ref.strip().lower()
 
     for b in buckets:
@@ -63,9 +63,11 @@ def resolve_bucket_by_ref(db: Session, bucket_ref: str) -> Bucket:
     return buckets[0]
 
 
-def list_buckets_tool(db: Session, include_hidden: bool = False) -> dict[str, Any]:
+def list_buckets_tool(
+    db: Session, user_id: str, include_hidden: bool = False
+) -> dict[str, Any]:
     """Return current balances, warnings, and goal progress for buckets."""
-    buckets = ledger_service.list_buckets(db)
+    buckets = ledger_service.list_buckets(db, user_id)
     items = [ledger_service.to_bucket_out(b).model_dump(mode="json") for b in buckets if include_hidden or not b.is_hidden]
     return {
         "buckets": items,
@@ -73,10 +75,12 @@ def list_buckets_tool(db: Session, include_hidden: bool = False) -> dict[str, An
     }
 
 
-def get_spending_snapshot_tool(db: Session, days: int = 14) -> dict[str, Any]:
+def get_spending_snapshot_tool(
+    db: Session, user_id: str, days: int = 14
+) -> dict[str, Any]:
     """Return period spending velocity, average daily spend, and bucket totals."""
-    summary = ledger_service.get_dashboard_summary(db)
-    analytics = ledger_service.get_dashboard_analytics(db, days=days)
+    summary = ledger_service.get_dashboard_summary(db, user_id)
+    analytics = ledger_service.get_dashboard_analytics(db, user_id, days=days)
     return {
         "total_allocated_rupees": summary.total_allocated_rupees,
         "total_balance_rupees": summary.total_balance_rupees,
@@ -95,6 +99,7 @@ def get_spending_snapshot_tool(db: Session, days: int = 14) -> dict[str, Any]:
 
 def record_expense_tool(
     db: Session,
+    user_id: str,
     description: str,
     amount_rupees: float,
     bucket_name: str,
@@ -103,7 +108,7 @@ def record_expense_tool(
     cash_source_hint: str | None = None,
 ) -> dict[str, Any]:
     """Record a bucket or physical cash expense into the deterministic ledger."""
-    bucket = resolve_bucket_by_ref(db, bucket_name)
+    bucket = resolve_bucket_by_ref(db, bucket_name, user_id)
     mode = "cash" if payment_mode == "cash" else "bucket"
     try:
         res = ledger_service.record_expense(
@@ -116,6 +121,7 @@ def record_expense_tool(
                 payment_mode=mode,  # type: ignore[arg-type]
                 cash_source_hint=cash_source_hint,
             ),
+            user_id,
         )
     except Exception as exc:
         detail = getattr(exc, "detail", str(exc))
@@ -129,7 +135,7 @@ def record_expense_tool(
 
     pending = None
     if res.status == "NEEDS_FALLBACK":
-        all_pending = ledger_service.list_pending_overflows(db)
+        all_pending = ledger_service.list_pending_overflows(db, user_id)
         pending = next(
             (p for p in all_pending if p.pending_overflow_id == res.pending_overflow_id),
             None,
@@ -148,6 +154,7 @@ def record_expense_tool(
 
 def receive_cash_tool(
     db: Session,
+    user_id: str,
     source: str,
     amount_rupees: float,
     purpose: str | None = None,
@@ -156,6 +163,7 @@ def receive_cash_tool(
     lot = cash_service.receive_cash(
         db,
         CashReceiveRequest(source=source, amount_rupees=amount_rupees, purpose=purpose),
+        user_id,
     )
     return {
         "status": "COMMITTED",
@@ -171,16 +179,16 @@ def receive_cash_tool(
 
 
 def list_cash_lots_tool(
-    db: Session, source_filter: str | None = None
+    db: Session, user_id: str, source_filter: str | None = None
 ) -> dict[str, Any]:
     """Return physical cash lots and their itemized spend history."""
-    lots = cash_service.list_cash_lots(db, include_empty=True)
+    lots = cash_service.list_cash_lots(db, user_id, include_empty=True)
     if source_filter:
         q = source_filter.strip().lower()
         filtered = [l for l in lots if q in l.source.lower()]
         if filtered:
             lots = filtered
-    total_paise = cash_service.total_cash_paise(db)
+    total_paise = cash_service.total_cash_paise(db, user_id)
     return {
         "total_cash_rupees": paise_to_rupees(total_paise),
         "cash_lots": [l.model_dump(mode="json") for l in lots],
@@ -190,11 +198,12 @@ def list_cash_lots_tool(
 
 def allocate_income_tool(
     db: Session,
+    user_id: str,
     source: str,
     total_rupees: float,
 ) -> dict[str, Any]:
     """Allocate income across buckets using their configured default_split_pct."""
-    buckets = ledger_service.list_buckets(db)
+    buckets = ledger_service.list_buckets(db, user_id)
     total_paise = rupees_to_paise(total_rupees)
     total_pct = sum(b.default_split_pct for b in buckets) or 100.0
 
@@ -217,6 +226,7 @@ def allocate_income_tool(
             total_rupees=total_rupees,
             allocations=alloc_items,
         ),
+        user_id,
     )
     return {
         "status": "COMMITTED",
@@ -227,12 +237,13 @@ def allocate_income_tool(
 
 def resolve_overflow_tool(
     db: Session,
+    user_id: str,
     pending_overflow_id: str,
     action: str,
     fallback_bucket_name: str | None = None,
 ) -> dict[str, Any]:
     """Resolve or cancel a pending HITL overflow checkpoint."""
-    pending_list = ledger_service.list_pending_overflows(db)
+    pending_list = ledger_service.list_pending_overflows(db, user_id)
     target = next(
         (p for p in pending_list if p.pending_overflow_id == pending_overflow_id),
         None,
@@ -249,6 +260,7 @@ def resolve_overflow_tool(
             db,
             pending_overflow_id,
             ResolveOverflowRequest(action="cancel", fallback_allocations=[]),
+            user_id,
         )
         return {
             "status": res.status,
@@ -264,7 +276,7 @@ def resolve_overflow_tool(
             "summary": "Missing fallback bucket name.",
         }
 
-    fb_bucket = resolve_bucket_by_ref(db, fallback_bucket_name)
+    fb_bucket = resolve_bucket_by_ref(db, fallback_bucket_name, user_id)
     res = ledger_service.resolve_overflow(
         db,
         pending_overflow_id,
@@ -276,6 +288,7 @@ def resolve_overflow_tool(
                 )
             ],
         ),
+        user_id,
     )
     return {
         "status": res.status,
@@ -289,14 +302,14 @@ def resolve_overflow_tool(
 
 
 def revert_expense_tool(
-    db: Session, expense_id: str | None = None
+    db: Session, user_id: str, expense_id: str | None = None
 ) -> dict[str, Any]:
     """Revert a committed expense (defaults to the most recent committed expense)."""
     target_id = expense_id
     if not target_id:
         latest = db.scalar(
             select(Expense)
-            .where(Expense.status == ExpenseStatus.COMMITTED)
+            .where(Expense.user_id == user_id, Expense.status == ExpenseStatus.COMMITTED)
             .order_by(desc(Expense.created_at))
             .limit(1)
         )
@@ -308,7 +321,7 @@ def revert_expense_tool(
             }
         target_id = latest.id
 
-    res = ledger_service.revert_expense(db, target_id)
+    res = ledger_service.revert_expense(db, target_id, user_id)
     return {
         "status": res.status,
         "expense_id": res.expense.id,
@@ -318,19 +331,26 @@ def revert_expense_tool(
 
 
 def get_coaching_insights_tool(
-    db: Session, question: str = "Where can I save more?", period_days: int = 30
+    db: Session,
+    user_id: str,
+    question: str = "Where can I save more?",
+    period_days: int = 30,
 ) -> dict[str, Any]:
     """Run CoachAgent behavioral analysis over spending patterns and goals."""
     from app.agents import coach_agent
 
-    return coach_agent.generate_coaching_reply(db, question, period_days=period_days)
+    return coach_agent.generate_coaching_reply(
+        db, user_id=user_id, user_question=question, period_days=period_days
+    )
 
 
-def search_spending_memory_tool(db: Session, query: str) -> dict[str, Any]:
+def search_spending_memory_tool(
+    db: Session, user_id: str, query: str
+) -> dict[str, Any]:
     """Recall past expenses or coaching notes via semantic pattern memory."""
     from app.agents import coach_agent
 
-    return coach_agent.search_memory_for_agent(db, query)
+    return coach_agent.search_memory_for_agent(db, user_id=user_id, query=query)
 
 
 GEMINI_TOOL_DECLARATIONS = types.Tool(
