@@ -49,3 +49,19 @@
 ### 2. Semantic Pattern Memory (`PatternMemory` + Embeddings)
 - Every committed expense is automatically embedded into [`pattern_store.py`](backend/app/memory/pattern_store.py) (Gemini `text-embedding-004` in live mode; deterministic 128-dim hashed token+3-gram vector offline).
 - Reverted mistakes automatically remove their `PatternMemory` row so rolled-back entries never distort your learned habits.
+
+---
+
+## Phase 4: Daily Check-Ins, Telemetry, Agent Evals & Cloud Deployment
+
+### 1. Background Scheduler Without External Redis/Celery Overhead
+- [`scheduler.py`](backend/app/jobs/scheduler.py) hooks into FastAPI's `lifespan` context manager to run a lightweight async tick (`run_scheduler_tick`) every 60 seconds, checking [`ReminderPreference`](backend/app/models/reminder.py) and `CheckInLog` without blocking request threads.
+- When `expenses_logged_today == 0` past your configured time (`reminder_time_hhmm`), both PC and Phone headers highlight the check-in bell so you can either speak your day's expenses to JARVIS or tap **Zero-Spend Day**.
+
+### 2. Agent Telemetry & Golden Evals (Interview Differentiator)
+- [`telemetry.py`](backend/app/core/telemetry.py) records latency (`latency_ms`), intent, `AGENT_MODE`, success/fallback flags, and error codes per agent request via `/api/v1/agent/telemetry`.
+- [`test_agent_evals.py`](backend/tests/evals/test_agent_evals.py) runs a golden evaluation suite in CI (`.github/workflows/ci.yml`) testing natural-language expense parsing, cash-vs-bank routing, insufficient-balance HITL overflow pauses, and voice/transcript intent parity.
+
+### 3. Single-Container Cloud Run + Supabase PostgreSQL
+- Root [`Dockerfile`](Dockerfile) builds the React (`frontend/dist`) bundle in Stage 1 and copies it into `backend/static/` in Stage 2 so **one Cloud Run container** serves both the HTTPS frontend (required for phone microphone `SpeechRecognition` / `MediaRecorder`) and FastAPI API with zero CORS headaches.
+- [`database.py`](backend/app/core/database.py) normalizes `postgres://` / `postgresql://` URLs to `postgresql+psycopg2://` with `pool_pre_ping=True` so Supabase's IPv4 Session/Transaction Pooler works reliably across serverless cold starts.

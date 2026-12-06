@@ -10,9 +10,12 @@ import type {
   ExpenseCreateResponse,
   LedgerEntry,
   MemoryMatch,
+  ReminderStatus,
 } from "../types/finance";
 
-const API_BASE = "/api/v1";
+const API_HOST =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+const API_BASE = `${API_HOST}/api/v1`;
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -174,4 +177,21 @@ export const api = {
     request<MemoryMatch[]>(
       `/insights/memory?q=${encodeURIComponent(query)}&limit=${limit}`
     ),
+
+  getReminderStatus: () => request<ReminderStatus>("/reminders/status"),
+
+  updateReminderPreferences: (payload: {
+    enabled?: boolean;
+    reminder_time_hhmm?: string;
+    timezone_name?: string;
+  }) =>
+    request<ReminderStatus>("/reminders/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  dismissReminder: () =>
+    request<ReminderStatus>("/reminders/dismiss", {
+      method: "POST",
+    }),
 };

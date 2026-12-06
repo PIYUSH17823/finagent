@@ -14,6 +14,7 @@ from app.models.ledger import (
     PendingOverflow,
 )
 from app.models.memory import PatternMemory
+from app.models.reminder import CheckInLog, ReminderPreference
 
 __all__ = [
     "Bucket",
@@ -21,6 +22,7 @@ __all__ = [
     "CashEntryType",
     "CashLedgerEntry",
     "CashLot",
+    "CheckInLog",
     "Expense",
     "ExpenseStatus",
     "IncomeEvent",
@@ -28,4 +30,5 @@ __all__ = [
     "LedgerEntryType",
     "PatternMemory",
     "PendingOverflow",
+    "ReminderPreference",
 ]

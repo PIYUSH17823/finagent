@@ -9,6 +9,7 @@ from app.agents.intake_agent import (
     plan_action,
     plan_action_from_audio,
 )
+from app.core.telemetry import record_agent_event
 from app.schemas.agent import AgentChatRequest, AgentChatResponse, ToolCallTrace
 from app.services import ledger_service
 from app.tools import finance_tools
@@ -140,6 +141,19 @@ def _execute_plan(
             ),
             duration_ms=guard_ms,
         )
+    )
+    total_ms = sum(t.duration_ms for t in response.tool_traces)
+    tools_called = [
+        t.tool_name
+        for t in response.tool_traces
+        if t.agent_name == "FinanceTools"
+    ]
+    record_agent_event(
+        intent=response.intent,
+        mode_used=response.mode_used,
+        action_status=response.action_status,
+        total_ms=total_ms,
+        tools_called=tools_called,
     )
     return response
 

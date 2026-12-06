@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.agents.orchestrator import run_agent_turn, run_voice_agent_turn
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.telemetry import get_telemetry_summary
 from app.schemas.agent import AgentChatRequest, AgentChatResponse
 
 router = APIRouter(prefix="/agent", tags=["AI Agents"])
@@ -44,6 +45,11 @@ def chat_with_agent(
     db: Session = Depends(get_db),
 ) -> AgentChatResponse:
     return run_agent_turn(db, payload)
+
+
+@router.get("/telemetry")
+def get_agent_telemetry() -> dict:
+    return get_telemetry_summary()
 
 
 @router.post("/voice", response_model=AgentChatResponse)

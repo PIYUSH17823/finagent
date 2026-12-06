@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDownRight, Bot, Eye, EyeOff, Smartphone, Wallet } from "lucide-react";
+import { ArrowDownRight, Bell, Bot, Eye, EyeOff, Smartphone, Wallet } from "lucide-react";
 import { api } from "./api/client";
 import {
   EditBucketDrawer,
@@ -18,6 +18,7 @@ import { JarvisVoiceHud } from "./components/JarvisVoiceHud";
 import { KpiRow } from "./components/KpiRow";
 import { MobileApp } from "./components/MobileApp";
 import { OverflowBanner } from "./components/OverflowBanner";
+import { ReminderModal } from "./components/ReminderModal";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { Toast, type ToastMessage } from "./components/Toast";
 import { TransactionsTable } from "./components/TransactionsTable";
@@ -29,6 +30,7 @@ import type {
   DashboardAnalytics,
   DashboardSummary,
   LedgerEntry,
+  ReminderStatus,
 } from "./types/finance";
 
 export default function App() {
@@ -36,6 +38,8 @@ export default function App() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
+  const [reminder, setReminder] = useState<ReminderStatus | null>(null);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const [analyticsDays, setAnalyticsDays] = useState(14);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,16 +62,18 @@ export default function App() {
 
   async function refreshAll(days = analyticsDays) {
     try {
-      const [sum, ledger, stats, agStatus] = await Promise.all([
+      const [sum, ledger, stats, agStatus, remStatus] = await Promise.all([
         api.getSummary(),
         api.getLedger(60),
         api.getAnalytics(days),
         api.getAgentStatus(),
+        api.getReminderStatus(),
       ]);
       setSummary(sum);
       setLedgerEntries(ledger);
       setAnalytics(stats);
       setAgentStatus(agStatus);
+      setReminder(remStatus);
     } catch (err) {
       notify(
         "error",
@@ -210,6 +216,43 @@ export default function App() {
     }
   }
 
+  async function handleSaveReminder(payload: {
+    enabled: boolean;
+    reminder_time_hhmm: string;
+  }) {
+    try {
+      const updated = await api.updateReminderPreferences({
+        ...payload,
+        timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
+      });
+      setReminder(updated);
+      notify(
+        "info",
+        updated.enabled
+          ? `Daily check-in set for ${updated.reminder_time_hhmm}.`
+          : "Daily reminder paused."
+      );
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Could not save reminder settings."
+      );
+    }
+  }
+
+  async function handleDismissReminder() {
+    try {
+      const updated = await api.dismissReminder();
+      setReminder(updated);
+      notify("info", "Marked today as checked in. Zero-spend day recorded.");
+    } catch (err) {
+      notify(
+        "error",
+        err instanceof Error ? err.message : "Could not dismiss reminder."
+      );
+    }
+  }
+
   function openExpenseFor(bucketId?: string) {
     setQuickSpendMode("bucket");
     setQuickSpendCashLotId(undefined);
@@ -275,6 +318,7 @@ export default function App() {
           analytics={analytics}
           analyticsDays={analyticsDays}
           agentStatus={agentStatus}
+          reminder={reminder}
           ledgerEntries={ledgerEntries}
           showHidden={showHidden}
           privacyMode={privacyMode}
@@ -293,6 +337,8 @@ export default function App() {
           onSpendFromCash={openCashSpendFor}
           onAllocateIncome={handleAllocateIncome}
           onTransfer={handleTransfer}
+          onOpenReminder={() => setReminderOpen(true)}
+          onDismissReminder={handleDismissReminder}
           onSwitchToPC={() => setOverride("pc")}
         />
       ) : (
@@ -326,6 +372,26 @@ export default function App() {
                 </button>
                 <button
                   className="btn btn-secondary"
+                  onClick={() => setReminderOpen(true)}
+                  title="Configure daily check-in reminder"
+                  style={{ position: "relative" }}
+                >
+                  <Bell size={14} />
+                  {reminder?.enabled ? reminder.reminder_time_hhmm : "Paused"}
+                  {reminder?.due_now && (
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        background: "var(--accent)",
+                        display: "inline-block",
+                      }}
+                    />
+                  )}
+                </button>
+                <button
+                  className="btn btn-secondary"
                   onClick={() => setOverride("phone")}
                   title="Preview dedicated Phone UI"
                 >
@@ -353,6 +419,47 @@ export default function App() {
             </header>
 
             <main className="content">
+              {reminder?.due_now && (
+                <div
+                  className="card"
+                  style={{
+                    marginBottom: 16,
+                    padding: "12px 16px",
+                    borderColor: "#fed7aa",
+                    background: "#fff7ed",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Bell size={16} color="var(--accent)" />
+                    <div>
+                      <strong style={{ fontSize: 13.5 }}>Daily Check-In Due</strong>
+                      <div className="muted" style={{ fontSize: 12.5 }}>
+                        {reminder.message}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => setActiveTab("agent")}
+                    >
+                      Ask JARVIS
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => void handleDismissReminder()}
+                    >
+                      Zero-Spend Day
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <OverflowBanner
                 overflows={summary.pending_overflows}
                 onResolve={handleResolveFallback}
@@ -546,6 +653,14 @@ export default function App() {
             notify("error", err instanceof Error ? err.message : "Failed to update bucket.");
           }
         }}
+      />
+
+      <ReminderModal
+        open={reminderOpen}
+        reminder={reminder}
+        isMobile={isMobile}
+        onClose={() => setReminderOpen(false)}
+        onSave={handleSaveReminder}
       />
 
       <JarvisVoiceHud

@@ -11,15 +11,21 @@ class Base(DeclarativeBase):
 
 
 def _build_engine(database_url: str) -> Engine:
+    # Normalize postgres:// to postgresql+psycopg2:// for Render/Supabase/GCP compatibility
+    if database_url.startswith("postgres://"):
+        database_url = database_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif database_url.startswith("postgresql://") and "+" not in database_url.split("://", 1)[0]:
+        database_url = database_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+
     connect_args = {}
+    kwargs: dict = {"echo": False, "future": True}
     if database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    return create_engine(
-        database_url,
-        echo=False,
-        future=True,
-        connect_args=connect_args,
-    )
+    else:
+        kwargs["pool_pre_ping"] = True
+        kwargs["pool_recycle"] = 300
+
+    return create_engine(database_url, connect_args=connect_args, **kwargs)
 
 
 settings = get_settings()
@@ -40,7 +46,7 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Create database tables if they do not yet exist and apply lightweight additive columns."""
-    from app.models import ledger, memory  # noqa: F401
+    from app.models import ledger, memory, reminder  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
@@ -50,7 +56,7 @@ def init_db() -> None:
         if "is_hidden" not in cols:
             with engine.begin() as conn:
                 conn.execute(
-                    text("ALTER TABLE buckets ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT 0")
+                    text("ALTER TABLE buckets ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT false")
                 )
     if "expenses" in tables:
         exp_cols = {c["name"] for c in inspector.get_columns("expenses")}

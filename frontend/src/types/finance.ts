@@ -252,3 +252,14 @@ export interface CoachingReport {
   recommendations: CoachingTip[];
   memory_count: number;
 }
+
+export interface ReminderStatus {
+  enabled: boolean;
+  reminder_time_hhmm: string;
+  timezone_name: string;
+  today_date: string;
+  expenses_logged_today: number;
+  due_now: boolean;
+  checked_in_today: boolean;
+  message: string;
+}

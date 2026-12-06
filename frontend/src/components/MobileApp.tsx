@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  Bell,
   Bot,
   Brain,
   Eye,
@@ -26,6 +27,7 @@ import type {
   DashboardAnalytics,
   DashboardSummary,
   LedgerEntry,
+  ReminderStatus,
 } from "../types/finance";
 import { formatINR, formatShortDate, formatSignedINR, kindMeta } from "../utils/format";
 import { IncomeAndTransferPanel } from "./ActionDrawers";
@@ -41,10 +43,13 @@ interface MobileAppProps {
   analytics: DashboardAnalytics | null;
   analyticsDays: number;
   agentStatus: AgentStatus | null;
+  reminder: ReminderStatus | null;
   ledgerEntries: LedgerEntry[];
   showHidden: boolean;
   privacyMode: boolean;
   onRefresh: () => Promise<void>;
+  onOpenReminder: () => void;
+  onDismissReminder: () => Promise<void>;
   onChangeDays: (days: number) => void;
   onToggleShowHidden: () => void;
   onTogglePrivacy: () => void;
@@ -84,10 +89,13 @@ export function MobileApp({
   analytics,
   analyticsDays,
   agentStatus,
+  reminder,
   ledgerEntries,
   showHidden,
   privacyMode,
   onRefresh,
+  onOpenReminder,
+  onDismissReminder,
   onChangeDays,
   onToggleShowHidden,
   onTogglePrivacy,
@@ -170,6 +178,14 @@ export function MobileApp({
           <button
             className="btn btn-secondary"
             style={{ padding: "6px 9px", fontSize: 12 }}
+            onClick={onOpenReminder}
+            title="Daily Reminder"
+          >
+            <Bell size={13} color={reminder?.due_now ? "#f97316" : undefined} />
+          </button>
+          <button
+            className="btn btn-secondary"
+            style={{ padding: "6px 9px", fontSize: 12 }}
             onClick={onTogglePrivacy}
             title="Blur rupee amounts for privacy"
           >
@@ -186,6 +202,34 @@ export function MobileApp({
       </header>
 
       <main className="mobile-content">
+        {reminder?.due_now && (
+          <div className="alert alert-info" style={{ marginBottom: 0, padding: 12, fontSize: 13 }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Daily Check-In ({reminder.reminder_time_hhmm})</div>
+            <div>{reminder.message}</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={() => {
+                  setTab("agent");
+                  setVoiceSignal((s) => s + 1);
+                }}
+              >
+                Speak Now
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={() => void onDismissReminder()}
+              >
+                Zero-Spend Day
+              </button>
+            </div>
+          </div>
+        )}
+
         {summary.pending_overflows.map((po) => (
           <div
             key={po.pending_overflow_id}
