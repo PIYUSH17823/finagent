@@ -152,64 +152,66 @@ export function MobileApp({
   return (
     <div className="mobile-frame">
       <header className="mobile-header">
-        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-          <div className="brand-mark" style={{ width: 30, height: 30, borderRadius: 9 }}>
-            <Sparkles size={15} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 0 }}>
+          <div className="brand-mark" style={{ width: 28, height: 28, borderRadius: 8, flexShrink: 0 }}>
+            <Sparkles size={14} />
           </div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.2 }}>FinAgent</div>
-            <div style={{ fontSize: 11, color: "var(--accent-text)", fontWeight: 600 }}>
+          <div style={{ whiteSpace: "nowrap" }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.15 }}>FinAgent</div>
+            <div style={{ fontSize: 10.5, color: "var(--accent-text)", fontWeight: 600 }}>
               Mobile Wallet
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ display: "flex", gap: 5, alignItems: "center", flexShrink: 0 }}>
           <button
             className={`btn ${tab === "insights" ? "btn-primary" : "btn-secondary"}`}
-            style={{ padding: "6px 9px", fontSize: 12 }}
+            style={{ padding: "6px 8px", fontSize: 12 }}
             onClick={() => setTab(tab === "insights" ? "home" : "insights")}
             title="Coach & Pattern Insights"
           >
-            <Brain size={13} /> Coach
+            <Brain size={14} />
           </button>
           <button
             className={`btn ${tab === "agent" ? "btn-primary" : "btn-emerald"}`}
-            style={{ padding: "6px 10px", fontSize: 12 }}
+            style={{ padding: "6px 9px", fontSize: 12 }}
             onClick={() => setTab(tab === "agent" ? "home" : "agent")}
+            title="J.A.R.V.I.S AI Chat"
           >
-            <Bot size={13} /> AI
+            <Bot size={14} /> AI
           </button>
           <button
             className="btn btn-secondary"
-            style={{ padding: "6px 9px", fontSize: 12 }}
+            style={{ padding: "6px 8px", fontSize: 12 }}
             onClick={onOpenReminder}
             title="Daily Reminder"
           >
-            <Bell size={13} color={reminder?.due_now ? "#f97316" : undefined} />
+            <Bell size={14} color={reminder?.due_now ? "#f97316" : undefined} />
           </button>
           <button
             className="btn btn-secondary"
-            style={{ padding: "6px 9px", fontSize: 12 }}
+            style={{ padding: "6px 8px", fontSize: 12 }}
             onClick={onTogglePrivacy}
             title="Blur rupee amounts for privacy"
           >
-            {privacyMode ? <EyeOff size={13} /> : <Eye size={13} />}
+            {privacyMode ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
           <button
             className="btn btn-secondary"
-            style={{ padding: "6px 10px", fontSize: 12 }}
+            style={{ padding: "6px 8px", fontSize: 12 }}
             onClick={onSwitchToPC}
+            title="Switch to PC View"
           >
-            <Monitor size={13} /> PC
+            <Monitor size={14} />
           </button>
           <button
             className="btn btn-secondary"
-            style={{ padding: "6px 9px", fontSize: 12 }}
+            style={{ padding: "6px 8px", fontSize: 12 }}
             onClick={onLogout}
             title="Sign Out"
           >
-            <LogOut size={13} />
+            <LogOut size={14} />
           </button>
         </div>
       </header>
