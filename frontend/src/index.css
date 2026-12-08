@@ -1009,3 +1009,104 @@ select {
   font-size: 12.5px;
   color: #fed7aa;
 }
+
+/* ---------------- Branded FinAgent Loader ---------------- */
+@keyframes finShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(240%);
+  }
+}
+
+.fin-loader-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-canvas);
+}
+
+.fin-loader-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(320px, 100%);
+  padding: 28px 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  animation: fadeSlideUp 0.25s ease-out;
+}
+
+.fin-loader-orb {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #27272a 0%, #09090b 80%);
+  display: grid;
+  place-items: center;
+  margin-bottom: 16px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+}
+
+.fin-loader-ring-outer,
+.fin-loader-ring-inner {
+  position: absolute;
+  border-radius: 999px;
+}
+
+.fin-loader-ring-outer {
+  inset: -5px;
+  border: 2px solid transparent;
+  border-top-color: #f97316;
+  border-right-color: #fb923c;
+  animation: jarvisSpin 1.2s linear infinite;
+}
+
+.fin-loader-ring-inner {
+  inset: 6px;
+  border: 1.5px solid transparent;
+  border-bottom-color: rgba(56, 189, 248, 0.75);
+  animation: jarvisSpin 1.9s linear infinite reverse;
+}
+
+.fin-loader-glyph {
+  font-size: 24px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.fin-loader-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.fin-loader-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.fin-loader-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  overflow: hidden;
+  margin-top: 16px;
+}
+
+.fin-loader-bar-fill {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #fb923c, #ea580c);
+  animation: finShimmer 1.25s ease-in-out infinite;
+}

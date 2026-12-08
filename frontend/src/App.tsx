@@ -13,6 +13,7 @@ import { AuthScreen } from "./components/AuthScreen";
 import { BucketGrid } from "./components/BucketGrid";
 import { CashWalletSection } from "./components/CashWalletSection";
 import { DailySpendChart } from "./components/DailySpendChart";
+import { FinAgentLoader } from "./components/FinAgentLoader";
 import { GoalsSection } from "./components/GoalsSection";
 import { InsightsPanel } from "./components/InsightsPanel";
 import { JarvisVoiceHud } from "./components/JarvisVoiceHud";
@@ -325,11 +326,7 @@ export default function App() {
   }
 
   if (authChecking) {
-    return (
-      <div className="content">
-        <p className="muted">Checking FinAgent session...</p>
-      </div>
-    );
+    return <FinAgentLoader subtitle="Verifying your private session..." />;
   }
 
   if (!authUser) {
@@ -345,11 +342,7 @@ export default function App() {
   }
 
   if (loading || !summary) {
-    return (
-      <div className="content">
-        <p className="muted">Loading FinAgent Command Center...</p>
-      </div>
-    );
+    return <FinAgentLoader subtitle="Syncing buckets, Cash Lots & J.A.R.V.I.S..." />;
   }
 
   const pageTitles: Record<NavTab, { title: string; sub: string }> = {
