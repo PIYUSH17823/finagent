@@ -84,6 +84,7 @@ interface MobileAppProps {
   }) => Promise<void>;
   onSwitchToPC: () => void;
   onLogout: () => void;
+  onOpenResetData: () => void;
 }
 
 export function MobileApp({
@@ -114,6 +115,7 @@ export function MobileApp({
   onTransfer,
   onSwitchToPC,
   onLogout,
+  onOpenResetData,
 }: MobileAppProps) {
   const [tab, setTab] = useState<MobileTab>("home");
   const [historyMode, setHistoryMode] = useState<"expenses" | "ledger">("expenses");
@@ -651,6 +653,15 @@ export function MobileApp({
                 onSpendFromCash={onSpendFromCash}
               />
             </div>
+
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ width: "100%", marginTop: 4, padding: "10px 12px" }}
+              onClick={onOpenResetData}
+            >
+              <RotateCcw size={14} /> Reset All Account Data
+            </button>
           </>
         )}
 

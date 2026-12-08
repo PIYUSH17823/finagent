@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowLeftRight,
   Bot,
@@ -23,7 +22,7 @@ interface SidebarProps {
   onOpenNewBucket: () => void;
   onSwitchToPhone: () => void;
   onLogout: () => void;
-  onResetData: () => Promise<void>;
+  onOpenResetData: () => void;
   pendingCount: number;
 }
 
@@ -34,10 +33,9 @@ export function Sidebar({
   onOpenNewBucket,
   onSwitchToPhone,
   onLogout,
-  onResetData,
+  onOpenResetData,
   pendingCount,
 }: SidebarProps) {
-  const [confirmReset, setConfirmReset] = useState(false);
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "agent", label: "J.A.R.V.I.S Voice & Chat", icon: Bot },
@@ -134,29 +132,15 @@ export function Sidebar({
           >
             <LogOut size={13} /> Sign Out
           </button>
-          {!confirmReset ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: "7px 9px", fontSize: 12, color: "#be123c" }}
-              title="Reset all my data to ₹0"
-              onClick={() => setConfirmReset(true)}
-            >
-              <RotateCcw size={13} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-danger"
-              style={{ padding: "7px 9px", fontSize: 11.5 }}
-              onClick={async () => {
-                setConfirmReset(false);
-                await onResetData();
-              }}
-            >
-              Wipe ₹0?
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: "7px 9px", fontSize: 12, color: "#be123c" }}
+            title="Reset all my data to ₹0"
+            onClick={onOpenResetData}
+          >
+            <RotateCcw size={13} />
+          </button>
         </div>
       </div>
     </aside>

@@ -20,6 +20,7 @@ import { KpiRow } from "./components/KpiRow";
 import { MobileApp } from "./components/MobileApp";
 import { OverflowBanner } from "./components/OverflowBanner";
 import { ReminderModal } from "./components/ReminderModal";
+import { ResetDataModal } from "./components/ResetDataModal";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { Toast, type ToastMessage } from "./components/Toast";
 import { TransactionsTable } from "./components/TransactionsTable";
@@ -44,6 +45,7 @@ export default function App() {
   const [agentStatus, setAgentStatus] = useState<AgentStatus | null>(null);
   const [reminder, setReminder] = useState<ReminderStatus | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [analyticsDays, setAnalyticsDays] = useState(14);
   const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -411,6 +413,7 @@ export default function App() {
           onDismissReminder={handleDismissReminder}
           onSwitchToPC={() => setOverride("pc")}
           onLogout={handleLogout}
+          onOpenResetData={() => setResetModalOpen(true)}
         />
       ) : (
         <div className="app-shell">
@@ -421,7 +424,7 @@ export default function App() {
             onOpenNewBucket={() => openNewBucket("flexible")}
             onSwitchToPhone={() => setOverride("phone")}
             onLogout={handleLogout}
-            onResetData={handleResetData}
+            onOpenResetData={() => setResetModalOpen(true)}
             pendingCount={summary.pending_overflows.length}
           />
 
@@ -745,6 +748,14 @@ export default function App() {
         isMobile={isMobile}
         onClose={() => setReminderOpen(false)}
         onSave={handleSaveReminder}
+      />
+
+      <ResetDataModal
+        open={resetModalOpen}
+        userEmail={authUser.email}
+        isMobile={isMobile}
+        onClose={() => setResetModalOpen(false)}
+        onConfirm={handleResetData}
       />
 
       <JarvisVoiceHud
