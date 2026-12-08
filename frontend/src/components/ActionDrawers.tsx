@@ -246,9 +246,13 @@ export function IncomeAndTransferPanel({
 
   function buildSplit(list: Bucket[], amt: number): Record<string, string> {
     const next: Record<string, string> = {};
+    const nonZero = list.filter((b) => b.default_split_pct > 0);
+    const lastNonZeroId = nonZero[nonZero.length - 1]?.id;
     let assigned = 0;
-    list.forEach((b, idx) => {
-      if (idx === list.length - 1) {
+    list.forEach((b) => {
+      if (b.default_split_pct <= 0) {
+        next[b.id] = "0";
+      } else if (b.id === lastNonZeroId && Math.abs(totalSplitPct - 100) <= 0.1) {
         next[b.id] = String(Math.max(0, Math.round((amt - assigned) * 100) / 100));
       } else {
         const piece = Math.round(((amt * b.default_split_pct) / 100) * 100) / 100;
@@ -259,6 +263,8 @@ export function IncomeAndTransferPanel({
     return next;
   }
 
+  const totalSplitPct =
+    Math.round(buckets.reduce((s, b) => s + b.default_split_pct, 0) * 10) / 10;
   const allocSum = buckets.reduce((sum, b) => sum + (Number(allocMap[b.id]) || 0), 0);
 
   async function submitIncome(e: FormEvent) {
@@ -332,6 +338,12 @@ export function IncomeAndTransferPanel({
             />
           </div>
         </div>
+
+        {Math.abs(totalSplitPct - 100) > 0.1 && (
+          <div className="alert alert-warn" style={{ padding: "8px 12px", fontSize: 12, marginBottom: 12 }}>
+            Bucket default splits currently total <strong>{totalSplitPct}%</strong> (edit any bucket to rebalance to 100%).
+          </div>
+        )}
 
         <div style={{ marginTop: 4, marginBottom: 14 }}>
           {buckets.map((b) => (
@@ -455,25 +467,234 @@ export function IncomeAndTransferPanel({
   );
 }
 
+export interface SplitAdjustment {
+  bucket_id: string;
+  new_split_pct: number;
+}
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+interface SplitRebalanceBoxProps {
+  otherBuckets: Bucket[];
+  proposedPct: number;
+  multiMode: boolean;
+  onToggleMulti: (multi: boolean) => void;
+  singleSourceId: string;
+  onChangeSingleSource: (id: string) => void;
+  trimMap: Record<string, string>;
+  onChangeTrimMap: (next: Record<string, string>) => void;
+}
+
+function SplitRebalanceBox({
+  otherBuckets,
+  proposedPct,
+  multiMode,
+  onToggleMulti,
+  singleSourceId,
+  onChangeSingleSource,
+  trimMap,
+  onChangeTrimMap,
+}: SplitRebalanceBoxProps) {
+  const otherSum = round1(otherBuckets.reduce((s, b) => s + b.default_split_pct, 0));
+  const projectedTotal = round1(otherSum + proposedPct);
+  const excess = round1(projectedTotal - 100);
+
+  if (excess <= 0.05) {
+    return (
+      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: -6, marginBottom: 12 }}>
+        Projected total split:{" "}
+        <strong style={{ color: Math.abs(projectedTotal - 100) <= 0.1 ? "var(--emerald)" : "var(--text-primary)" }}>
+          {projectedTotal}%
+        </strong>{" "}
+        / 100%
+      </div>
+    );
+  }
+
+  const singleCandidates = otherBuckets.filter((b) => b.default_split_pct >= excess);
+  const multiCandidates = otherBuckets.filter((b) => b.default_split_pct > 0);
+  const useMulti = multiMode || singleCandidates.length === 0;
+  const trimmedTotal = round1(
+    multiCandidates.reduce((s, b) => s + (Number(trimMap[b.id]) || 0), 0)
+  );
+  const remainingToTrim = round1(excess - trimmedTotal);
+
+  function autoTrimProportionally() {
+    const totalAvail = multiCandidates.reduce((s, b) => s + b.default_split_pct, 0);
+    if (totalAvail <= 0) return;
+    const next: Record<string, string> = {};
+    let used = 0;
+    multiCandidates.forEach((b, idx) => {
+      if (idx === multiCandidates.length - 1) {
+        next[b.id] = String(Math.min(b.default_split_pct, Math.max(0, round1(excess - used))));
+      } else {
+        const piece = Math.min(
+          b.default_split_pct,
+          round1((excess * b.default_split_pct) / totalAvail)
+        );
+        used = round1(used + piece);
+        next[b.id] = String(piece);
+      }
+    });
+    onChangeTrimMap(next);
+  }
+
+  return (
+    <div className="rebalance-box">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <strong style={{ fontSize: 12.5, color: "#92400e" }}>
+          Total {projectedTotal}% — rebalance {excess}% to stay at 100%
+        </strong>
+        {singleCandidates.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: "3px 8px", fontSize: 11 }}
+            onClick={() => onToggleMulti(!useMulti)}
+          >
+            {useMulti ? "Use 1 bucket" : "Split across multiple"}
+          </button>
+        )}
+      </div>
+
+      {!useMulti ? (
+        <div className="field" style={{ marginBottom: 4 }}>
+          <label style={{ color: "#78350f" }}>Take {excess}% from:</label>
+          <select
+            className="select"
+            value={singleSourceId}
+            onChange={(e) => onChangeSingleSource(e.target.value)}
+          >
+            {singleCandidates.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.default_split_pct}% → {round1(b.default_split_pct - excess)}%)
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <span style={{ fontSize: 12, color: Math.abs(remainingToTrim) <= 0.05 ? "#047857" : "#b45309", fontWeight: 600 }}>
+              {Math.abs(remainingToTrim) <= 0.05
+                ? "✓ Balanced to 100%"
+                : remainingToTrim > 0
+                ? `Remaining to trim: ${remainingToTrim}%`
+                : `Over-trimmed by ${Math.abs(remainingToTrim)}%`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: "3px 8px", fontSize: 11 }}
+              onClick={autoTrimProportionally}
+            >
+              Auto-trim proportionally
+            </button>
+          </div>
+          {multiCandidates.map((b) => {
+            const trimVal = Number(trimMap[b.id]) || 0;
+            return (
+              <div
+                key={b.id}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 84px",
+                  gap: 8,
+                  alignItems: "center",
+                  marginBottom: 6,
+                }}
+              >
+                <span style={{ fontSize: 12, color: "#78350f" }}>
+                  <strong>{b.name}</strong> ({b.default_split_pct}% →{" "}
+                  {Math.max(0, round1(b.default_split_pct - trimVal))}%)
+                </span>
+                <input
+                  className="input tabular"
+                  style={{ padding: "6px 8px", fontSize: 12.5 }}
+                  type="number"
+                  min="0"
+                  max={b.default_split_pct}
+                  step="0.5"
+                  value={trimMap[b.id] ?? "0"}
+                  onChange={(e) =>
+                    onChangeTrimMap({ ...trimMap, [b.id]: e.target.value })
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function buildAdjustments(
+  otherBuckets: Bucket[],
+  proposedPct: number,
+  multiMode: boolean,
+  singleSourceId: string,
+  trimMap: Record<string, string>
+): { valid: boolean; adjustments: SplitAdjustment[] } {
+  const otherSum = round1(otherBuckets.reduce((s, b) => s + b.default_split_pct, 0));
+  const excess = round1(otherSum + proposedPct - 100);
+  if (excess <= 0.05) return { valid: true, adjustments: [] };
+
+  const singleCandidates = otherBuckets.filter((b) => b.default_split_pct >= excess);
+  const useMulti = multiMode || singleCandidates.length === 0;
+  if (!useMulti) {
+    const src = singleCandidates.find((b) => b.id === singleSourceId) ?? singleCandidates[0];
+    if (!src) return { valid: false, adjustments: [] };
+    return {
+      valid: true,
+      adjustments: [
+        { bucket_id: src.id, new_split_pct: round1(src.default_split_pct - excess) },
+      ],
+    };
+  }
+
+  const adjustments: SplitAdjustment[] = [];
+  let trimmed = 0;
+  for (const b of otherBuckets) {
+    const trim = Number(trimMap[b.id]) || 0;
+    if (trim < 0 || trim > b.default_split_pct + 0.01) {
+      return { valid: false, adjustments: [] };
+    }
+    if (trim > 0) {
+      trimmed = round1(trimmed + trim);
+      adjustments.push({
+        bucket_id: b.id,
+        new_split_pct: Math.max(0, round1(b.default_split_pct - trim)),
+      });
+    }
+  }
+  return { valid: Math.abs(trimmed - excess) <= 0.1, adjustments };
+}
+
 interface NewBucketDrawerProps {
   open: boolean;
+  allBuckets: Bucket[];
   defaultKind?: BucketKind;
   isMobile?: boolean;
   onClose: () => void;
-  onCreate: (payload: {
-    name: string;
-    kind: BucketKind;
-    low_threshold_pct: number;
-    default_split_pct: number;
-    is_protected: boolean;
-    is_hidden: boolean;
-    goal_target_rupees: number | null;
-    goal_deadline: string | null;
-  }) => Promise<void>;
+  onCreate: (
+    payload: {
+      name: string;
+      kind: BucketKind;
+      low_threshold_pct: number;
+      default_split_pct: number;
+      is_protected: boolean;
+      is_hidden: boolean;
+      goal_target_rupees: number | null;
+      goal_deadline: string | null;
+    },
+    adjustments: SplitAdjustment[]
+  ) => Promise<void>;
 }
 
 export function NewBucketDrawer({
   open,
+  allBuckets,
   defaultKind = "flexible",
   isMobile = false,
   onClose,
@@ -481,34 +702,70 @@ export function NewBucketDrawer({
 }: NewBucketDrawerProps) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<BucketKind>(defaultKind);
-  const [splitPct, setSplitPct] = useState("5");
+  const [splitPct, setSplitPct] = useState("0");
   const [isProtected, setIsProtected] = useState(defaultKind === "goal");
   const [isHidden, setIsHidden] = useState(false);
   const [target, setTarget] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [multiMode, setMultiMode] = useState(false);
+  const [singleSourceId, setSingleSourceId] = useState("");
+  const [trimMap, setTrimMap] = useState<Record<string, string>>({});
+
+  const proposedPct = Number(splitPct) || 0;
+  const excess = round1(
+    allBuckets.reduce((s, b) => s + b.default_split_pct, 0) + proposedPct - 100
+  );
 
   useEffect(() => {
     if (open) {
       setKind(defaultKind);
+      setSplitPct("0");
       setIsProtected(defaultKind === "goal");
+      setMultiMode(false);
+      setTrimMap({});
+      setSingleSourceId(
+        allBuckets.find((b) => b.slug === "normal-expense")?.id ?? allBuckets[0]?.id ?? ""
+      );
     }
-  }, [open, defaultKind]);
+  }, [open, defaultKind, allBuckets]);
+
+  useEffect(() => {
+    if (excess > 0.05) {
+      const validSingle = allBuckets.filter((b) => b.default_split_pct >= excess);
+      if (validSingle.length > 0 && !validSingle.some((b) => b.id === singleSourceId)) {
+        setSingleSourceId(validSingle[0].id);
+      }
+    }
+  }, [excess, allBuckets, singleSourceId]);
 
   if (!open) return null;
 
+  const { valid, adjustments } = buildAdjustments(
+    allBuckets,
+    proposedPct,
+    multiMode,
+    singleSourceId,
+    trimMap
+  );
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    await onCreate({
-      name,
-      kind,
-      low_threshold_pct: 20,
-      default_split_pct: Number(splitPct) || 0,
-      is_protected: isProtected,
-      is_hidden: isHidden,
-      goal_target_rupees: target ? Number(target) : null,
-      goal_deadline: deadline || null,
-    });
+    if (!valid) return;
+    await onCreate(
+      {
+        name,
+        kind,
+        low_threshold_pct: 20,
+        default_split_pct: proposedPct,
+        is_protected: isProtected,
+        is_hidden: isHidden,
+        goal_target_rupees: target ? Number(target) : null,
+        goal_deadline: deadline || null,
+      },
+      adjustments
+    );
     setName("");
+    setSplitPct("0");
     setTarget("");
     setDeadline("");
     setIsProtected(false);
@@ -566,10 +823,21 @@ export function NewBucketDrawer({
               type="number"
               min="0"
               max="100"
+              step="0.5"
               value={splitPct}
               onChange={(e) => setSplitPct(e.target.value)}
             />
           </div>
+          <SplitRebalanceBox
+            otherBuckets={allBuckets}
+            proposedPct={proposedPct}
+            multiMode={multiMode}
+            onToggleMulti={setMultiMode}
+            singleSourceId={singleSourceId}
+            onChangeSingleSource={setSingleSourceId}
+            trimMap={trimMap}
+            onChangeTrimMap={setTrimMap}
+          />
           <div className="field">
             <label>Goal Target (₹, optional)</label>
             <input
@@ -591,7 +859,7 @@ export function NewBucketDrawer({
               onChange={(e) => setDeadline(e.target.value)}
             />
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 10 }}>
+          <label className="checkbox-card">
             <input
               type="checkbox"
               checked={isProtected}
@@ -599,7 +867,7 @@ export function NewBucketDrawer({
             />
             Protected bucket (avoid suggesting for casual expense overflow)
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 16 }}>
+          <label className="checkbox-card" style={{ marginBottom: 16 }}>
             <input
               type="checkbox"
               checked={isHidden}
@@ -607,7 +875,12 @@ export function NewBucketDrawer({
             />
             Hide from default view (private goal)
           </label>
-          <button type="submit" className="btn btn-primary" style={{ width: "100%", padding: "12px 14px" }}>
+          <button
+            type="submit"
+            disabled={!valid}
+            className="btn btn-primary"
+            style={{ width: "100%", padding: "12px 14px" }}
+          >
             {kind === "goal" ? "Create Goal" : "Create Bucket"}
           </button>
         </form>
@@ -630,7 +903,8 @@ interface EditBucketDrawerProps {
       is_hidden: boolean;
       goal_target_rupees?: number | null;
       goal_deadline?: string | null;
-    }
+    },
+    adjustments: SplitAdjustment[]
   ) => Promise<void>;
   onDelete: (bucketId: string, transferToBucketId?: string) => Promise<void>;
 }
@@ -651,8 +925,15 @@ export function EditBucketDrawer({
   const [deadline, setDeadline] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [transferToId, setTransferToId] = useState("");
+  const [multiMode, setMultiMode] = useState(false);
+  const [singleSourceId, setSingleSourceId] = useState("");
+  const [trimMap, setTrimMap] = useState<Record<string, string>>({});
 
   const otherBuckets = allBuckets.filter((b) => b.id !== bucket?.id);
+  const proposedPct = Number(splitPct) || 0;
+  const excess = round1(
+    otherBuckets.reduce((s, b) => s + b.default_split_pct, 0) + proposedPct - 100
+  );
 
   useEffect(() => {
     if (!bucket) return;
@@ -663,22 +944,49 @@ export function EditBucketDrawer({
     setTarget(bucket.goal_target_rupees ? String(bucket.goal_target_rupees) : "");
     setDeadline(bucket.goal_deadline ?? "");
     setConfirmDelete(false);
-    setTransferToId(allBuckets.find((b) => b.id !== bucket.id)?.id ?? "");
+    setMultiMode(false);
+    setTrimMap({});
+    const others = allBuckets.filter((b) => b.id !== bucket.id);
+    setTransferToId(others[0]?.id ?? "");
+    setSingleSourceId(
+      others.find((b) => b.slug === "normal-expense")?.id ?? others[0]?.id ?? ""
+    );
   }, [bucket, allBuckets]);
+
+  useEffect(() => {
+    if (excess > 0.05) {
+      const validSingle = otherBuckets.filter((b) => b.default_split_pct >= excess);
+      if (validSingle.length > 0 && !validSingle.some((b) => b.id === singleSourceId)) {
+        setSingleSourceId(validSingle[0].id);
+      }
+    }
+  }, [excess, otherBuckets, singleSourceId]);
 
   if (!bucket) return null;
 
+  const { valid, adjustments } = buildAdjustments(
+    otherBuckets,
+    proposedPct,
+    multiMode,
+    singleSourceId,
+    trimMap
+  );
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!bucket) return;
-    await onSave(bucket.id, {
-      name,
-      default_split_pct: Number(splitPct) || 0,
-      is_protected: isProtected,
-      is_hidden: isHidden,
-      goal_target_rupees: target ? Number(target) : undefined,
-      goal_deadline: deadline || undefined,
-    });
+    if (!bucket || !valid) return;
+    await onSave(
+      bucket.id,
+      {
+        name,
+        default_split_pct: proposedPct,
+        is_protected: isProtected,
+        is_hidden: isHidden,
+        goal_target_rupees: target ? Number(target) : undefined,
+        goal_deadline: deadline || undefined,
+      },
+      adjustments
+    );
     onClose();
   }
 
@@ -716,10 +1024,21 @@ export function EditBucketDrawer({
               type="number"
               min="0"
               max="100"
+              step="0.5"
               value={splitPct}
               onChange={(e) => setSplitPct(e.target.value)}
             />
           </div>
+          <SplitRebalanceBox
+            otherBuckets={otherBuckets}
+            proposedPct={proposedPct}
+            multiMode={multiMode}
+            onToggleMulti={setMultiMode}
+            singleSourceId={singleSourceId}
+            onChangeSingleSource={setSingleSourceId}
+            trimMap={trimMap}
+            onChangeTrimMap={setTrimMap}
+          />
           <div className="field">
             <label>Goal Target (₹, optional)</label>
             <input
@@ -739,7 +1058,7 @@ export function EditBucketDrawer({
               onChange={(e) => setDeadline(e.target.value)}
             />
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 10 }}>
+          <label className="checkbox-card">
             <input
               type="checkbox"
               checked={isProtected}
@@ -747,7 +1066,7 @@ export function EditBucketDrawer({
             />
             Protected bucket
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 16 }}>
+          <label className="checkbox-card" style={{ marginBottom: 16 }}>
             <input
               type="checkbox"
               checked={isHidden}
@@ -755,7 +1074,12 @@ export function EditBucketDrawer({
             />
             Hide from default view
           </label>
-          <button type="submit" className="btn btn-primary" style={{ width: "100%", padding: "12px 14px" }}>
+          <button
+            type="submit"
+            disabled={!valid}
+            className="btn btn-primary"
+            style={{ width: "100%", padding: "12px 14px" }}
+          >
             Save Changes
           </button>
         </form>

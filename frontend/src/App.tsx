@@ -688,17 +688,23 @@ export default function App() {
 
       <NewBucketDrawer
         open={newBucketOpen}
+        allBuckets={summary.buckets}
         defaultKind={newBucketKind}
         isMobile={isMobile}
         onClose={() => setNewBucketOpen(false)}
-        onCreate={async (payload) => {
+        onCreate={async (payload, adjustments) => {
           try {
+            await Promise.all(
+              adjustments.map((adj) =>
+                api.updateBucket(adj.bucket_id, { default_split_pct: adj.new_split_pct })
+              )
+            );
             await api.createBucket(payload);
             notify(
               "info",
               payload.is_hidden
                 ? "Private bucket created and hidden."
-                : `Created '${payload.name}'.`
+                : `Created '${payload.name}'${adjustments.length ? " & rebalanced splits to 100%" : ""}.`
             );
             await refreshAll();
           } catch (err) {
@@ -712,12 +718,21 @@ export default function App() {
         allBuckets={summary.buckets}
         isMobile={isMobile}
         onClose={() => setEditingBucket(null)}
-        onSave={async (id, payload) => {
+        onSave={async (id, payload, adjustments) => {
           try {
+            await Promise.all(
+              adjustments.map((adj) =>
+                api.updateBucket(adj.bucket_id, { default_split_pct: adj.new_split_pct })
+              )
+            );
             await api.updateBucket(id, payload);
             notify(
               "info",
-              payload.is_hidden ? "Saved and hidden from default view." : "Changes saved."
+              payload.is_hidden
+                ? "Saved and hidden from default view."
+                : adjustments.length
+                ? "Saved & rebalanced splits to 100%."
+                : "Changes saved."
             );
             await refreshAll();
           } catch (err) {
