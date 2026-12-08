@@ -937,6 +937,14 @@ def list_ledger_entries(db: Session, user_id: str, limit: int = 50) -> list[Ledg
 
 def get_dashboard_summary(db: Session, user_id: str) -> DashboardSummaryOut:
     buckets = list_buckets(db, user_id)
+    if not buckets:
+        any_bucket_count = db.scalar(
+            select(func.count(Bucket.id)).where(Bucket.user_id == user_id)
+        )
+        if not any_bucket_count:
+            from app.services.seed_service import seed_default_buckets
+
+            buckets = seed_default_buckets(db, user_id, include_sample_goal=False)
     total_allocated = sum(b.allocated_paise for b in buckets)
     total_balance = sum(b.balance_paise for b in buckets)
     total_spent = max(0, total_allocated - total_balance)

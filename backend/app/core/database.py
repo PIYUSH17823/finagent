@@ -80,6 +80,8 @@ def init_db() -> None:
             if is_postgres:
                 conn.execute(text("ALTER TABLE buckets DROP CONSTRAINT IF EXISTS buckets_name_key"))
                 conn.execute(text("ALTER TABLE buckets DROP CONSTRAINT IF EXISTS buckets_slug_key"))
+                conn.execute(text("DROP INDEX IF EXISTS ix_buckets_slug"))
+                conn.execute(text("DROP INDEX IF EXISTS ix_buckets_name"))
 
         if "expenses" in tables:
             exp_cols = {c["name"] for c in inspector.get_columns("expenses")}
