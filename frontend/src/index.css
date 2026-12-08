@@ -27,9 +27,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html,
 body {
   margin: 0;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--bg-canvas);
   color: var(--text-primary);
 }
@@ -748,6 +751,12 @@ select {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+}
+
+.mobile-content > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mobile-hero {
