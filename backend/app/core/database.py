@@ -82,6 +82,63 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE buckets DROP CONSTRAINT IF EXISTS buckets_slug_key"))
                 conn.execute(text("DROP INDEX IF EXISTS ix_buckets_slug"))
                 conn.execute(text("DROP INDEX IF EXISTS ix_buckets_name"))
+            else:
+                # SQLite cannot DROP inline UNIQUE(name) constraints; rebuild buckets table if legacy DDL is present
+                ddl = conn.execute(
+                    text("SELECT sql FROM sqlite_master WHERE type='table' AND name='buckets'")
+                ).scalar()
+                has_legacy_unique = bool(
+                    ddl and "UNIQUE (name)" in ddl and "uq_bucket_user_name" not in ddl
+                )
+                if has_legacy_unique:
+                    conn.execute(text("PRAGMA foreign_keys=OFF"))
+                    conn.execute(
+                        text(
+                            """
+                            CREATE TABLE buckets_migrated (
+                                id VARCHAR(36) NOT NULL PRIMARY KEY,
+                                user_id VARCHAR(36),
+                                name VARCHAR(100) NOT NULL,
+                                slug VARCHAR(100) NOT NULL,
+                                kind VARCHAR(16) NOT NULL,
+                                allocated_paise BIGINT NOT NULL DEFAULT 0,
+                                balance_paise BIGINT NOT NULL DEFAULT 0,
+                                low_threshold_pct INTEGER NOT NULL DEFAULT 20,
+                                default_split_pct FLOAT NOT NULL DEFAULT 0.0,
+                                is_protected BOOLEAN NOT NULL DEFAULT 0,
+                                is_hidden BOOLEAN NOT NULL DEFAULT 0,
+                                is_archived BOOLEAN NOT NULL DEFAULT 0,
+                                goal_target_paise BIGINT,
+                                goal_deadline DATE,
+                                created_at DATETIME NOT NULL,
+                                updated_at DATETIME NOT NULL,
+                                CONSTRAINT uq_bucket_user_name UNIQUE (user_id, name),
+                                CONSTRAINT uq_bucket_user_slug UNIQUE (user_id, slug)
+                            )
+                            """
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            """
+                            INSERT INTO buckets_migrated (
+                                id, user_id, name, slug, kind, allocated_paise, balance_paise,
+                                low_threshold_pct, default_split_pct, is_protected, is_hidden,
+                                is_archived, goal_target_paise, goal_deadline, created_at, updated_at
+                            )
+                            SELECT
+                                id, user_id, name, slug, kind, allocated_paise, balance_paise,
+                                low_threshold_pct, default_split_pct, is_protected, is_hidden,
+                                is_archived, goal_target_paise, goal_deadline, created_at, updated_at
+                            FROM buckets
+                            """
+                        )
+                    )
+                    conn.execute(text("DROP TABLE buckets"))
+                    conn.execute(text("ALTER TABLE buckets_migrated RENAME TO buckets"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_buckets_user_id ON buckets (user_id)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_buckets_slug ON buckets (slug)"))
+                    conn.execute(text("PRAGMA foreign_keys=ON"))
 
         if "expenses" in tables:
             exp_cols = {c["name"] for c in inspector.get_columns("expenses")}
