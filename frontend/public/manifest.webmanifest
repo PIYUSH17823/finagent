@@ -1,0 +1,25 @@
+{
+  "name": "FinAgent — AI Personal Finance & Voice Ledger",
+  "short_name": "FinAgent",
+  "description": "Deterministic personal finance ledger with J.A.R.V.I.S voice logging, Cash Lots, and CoachAgent insights.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f6f9",
+  "theme_color": "#f97316",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
