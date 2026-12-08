@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeftRight, Sparkles, Trash2, X } from "lucide-react";
 import type { Bucket, BucketKind, CashLot } from "../types/finance";
 import { formatINR } from "../utils/format";
+import { CustomSelect } from "./CustomSelect";
 
 interface ExpenseDrawerProps {
   open: boolean;
@@ -122,18 +123,18 @@ export function ExpenseDrawer({
           {paymentMode === "cash" && (
             <div className="field">
               <label>Deduct From Cash Lot</label>
-              <select
-                className="select"
+              <CustomSelect
                 value={cashLotId}
-                onChange={(e) => setCashLotId(e.target.value)}
-              >
-                <option value="">Auto-pick oldest cash first (FIFO)</option>
-                {activeCashLots.map((lot) => (
-                  <option key={lot.id} value={lot.id}>
-                    {lot.source} ({formatINR(lot.remaining_rupees)} left)
-                  </option>
-                ))}
-              </select>
+                onChange={setCashLotId}
+                options={[
+                  { value: "", label: "Auto-pick oldest cash first (FIFO)" },
+                  ...activeCashLots.map((lot) => ({
+                    value: lot.id,
+                    label: lot.source,
+                    hint: `${formatINR(lot.remaining_rupees)} left`,
+                  })),
+                ]}
+              />
             </div>
           )}
 
@@ -168,17 +169,15 @@ export function ExpenseDrawer({
                 ? "Category Tag (for charts; bank bucket stays untouched)"
                 : "Primary Bucket"}
             </label>
-            <select
-              className="select"
+            <CustomSelect
               value={bucketId}
-              onChange={(e) => setBucketId(e.target.value)}
-            >
-              {buckets.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({formatINR(b.balance_rupees)} left)
-                </option>
-              ))}
-            </select>
+              onChange={setBucketId}
+              options={buckets.map((b) => ({
+                value: b.id,
+                label: b.name,
+                hint: `${formatINR(b.balance_rupees)} left`,
+              }))}
+            />
           </div>
           <div className="field">
             <label>Merchant (optional)</label>
@@ -414,24 +413,28 @@ export function IncomeAndTransferPanel({
 
         <div className="field">
           <label>From Bucket</label>
-          <select className="select" value={fromId} onChange={(e) => setFromId(e.target.value)}>
-            {buckets.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({formatINR(b.balance_rupees)})
-              </option>
-            ))}
-          </select>
+          <CustomSelect
+            value={fromId}
+            onChange={setFromId}
+            options={buckets.map((b) => ({
+              value: b.id,
+              label: b.name,
+              hint: formatINR(b.balance_rupees),
+            }))}
+          />
         </div>
 
         <div className="field">
           <label>To Bucket</label>
-          <select className="select" value={toId} onChange={(e) => setToId(e.target.value)}>
-            {buckets.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({formatINR(b.balance_rupees)})
-              </option>
-            ))}
-          </select>
+          <CustomSelect
+            value={toId}
+            onChange={setToId}
+            options={buckets.map((b) => ({
+              value: b.id,
+              label: b.name,
+              hint: formatINR(b.balance_rupees),
+            }))}
+          />
         </div>
 
         <div className="field">
@@ -560,17 +563,15 @@ function SplitRebalanceBox({
       {!useMulti ? (
         <div className="field" style={{ marginBottom: 4 }}>
           <label style={{ color: "#78350f" }}>Take {excess}% from:</label>
-          <select
-            className="select"
+          <CustomSelect
             value={singleSourceId}
-            onChange={(e) => onChangeSingleSource(e.target.value)}
-          >
-            {singleCandidates.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({b.default_split_pct}% → {round1(b.default_split_pct - excess)}%)
-              </option>
-            ))}
-          </select>
+            onChange={onChangeSingleSource}
+            options={singleCandidates.map((b) => ({
+              value: b.id,
+              label: b.name,
+              hint: `${b.default_split_pct}% → ${round1(b.default_split_pct - excess)}%`,
+            }))}
+          />
         </div>
       ) : (
         <div>
@@ -805,16 +806,16 @@ export function NewBucketDrawer({
           </div>
           <div className="field">
             <label>Category Type</label>
-            <select
-              className="select"
+            <CustomSelect
               value={kind}
-              onChange={(e) => setKind(e.target.value as BucketKind)}
-            >
-              <option value="flexible">Flexible Spending</option>
-              <option value="fixed_obligation">Fixed Obligation</option>
-              <option value="investment">Investment / Savings</option>
-              <option value="goal">Long-Term Goal</option>
-            </select>
+              onChange={(val) => setKind(val as BucketKind)}
+              options={[
+                { value: "flexible", label: "Flexible Spending", hint: "Day-to-day budget" },
+                { value: "fixed_obligation", label: "Fixed Obligation", hint: "Rent, parents, bills" },
+                { value: "investment", label: "Investment / Savings", hint: "SIPs, mutual funds" },
+                { value: "goal", label: "Long-Term Goal", hint: "Target amount & date" },
+              ]}
+            />
           </div>
           <div className="field">
             <label>Default Income Split %</label>
@@ -1117,17 +1118,15 @@ export function EditBucketDrawer({
                   <label style={{ color: "#881337" }}>
                     Move remaining {formatINR(bucket.balance_rupees)} to:
                   </label>
-                  <select
-                    className="select"
+                  <CustomSelect
                     value={transferToId}
-                    onChange={(e) => setTransferToId(e.target.value)}
-                  >
-                    {otherBuckets.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} ({formatINR(b.balance_rupees)})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTransferToId}
+                    options={otherBuckets.map((b) => ({
+                      value: b.id,
+                      label: b.name,
+                      hint: formatINR(b.balance_rupees),
+                    }))}
+                  />
                 </div>
               ) : (
                 <div style={{ fontSize: 12, color: "#881337", marginBottom: 10 }}>
