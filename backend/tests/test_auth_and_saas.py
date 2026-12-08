@@ -56,6 +56,7 @@ def test_multi_user_registration_isolation_and_delete_goal(
     # 4. User B has ₹0 allocated, cannot see User A's Goa Trip, and can create her own Goa Trip
     summary_b = client.get("/api/v1/dashboard/summary", headers=headers_b).json()
     assert summary_b["total_allocated_rupees"] == 0
+    assert all(b["kind"] != "goal" for b in summary_b["buckets"])
     assert all(b["id"] != goal_a_id for b in summary_b["buckets"])
 
     goal_b = client.post(

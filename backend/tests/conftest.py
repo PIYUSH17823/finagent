@@ -37,7 +37,7 @@ def db_session(tmp_path) -> Generator[Session, None, None]:
         session.add(user)
         session.commit()
         session.refresh(user)
-        seed_default_buckets(session, user.id)
+        seed_default_buckets(session, user.id, include_sample_goal=True)
         yield session
     engine.dispose()
 

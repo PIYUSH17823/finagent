@@ -23,7 +23,7 @@ DEFAULT_BUCKETS = [
         "slug": "normal-expense",
         "kind": BucketKind.FLEXIBLE,
         "low_threshold_pct": 20,
-        "default_split_pct": 25.0,
+        "default_split_pct": 35.0,
         "is_protected": False,
         "goal_target_paise": None,
         "goal_days": None,
@@ -43,7 +43,7 @@ DEFAULT_BUCKETS = [
         "slug": "savings",
         "kind": BucketKind.INVESTMENT,
         "low_threshold_pct": 20,
-        "default_split_pct": 15.0,
+        "default_split_pct": 20.0,
         "is_protected": False,
         "goal_target_paise": None,
         "goal_days": None,
@@ -58,21 +58,24 @@ DEFAULT_BUCKETS = [
         "goal_target_paise": None,
         "goal_days": None,
     },
-    {
-        "name": "Ring for GF",
-        "slug": "ring-for-gf",
-        "kind": BucketKind.GOAL,
-        "low_threshold_pct": 10,
-        "default_split_pct": 15.0,
-        "is_protected": True,
-        "goal_target_paise": rupees_to_paise(100000),
-        "goal_days": 365,
-    },
 ]
 
+SAMPLE_GOAL_BUCKET = {
+    "name": "Ring for GF",
+    "slug": "ring-for-gf",
+    "kind": BucketKind.GOAL,
+    "low_threshold_pct": 10,
+    "default_split_pct": 15.0,
+    "is_protected": True,
+    "goal_target_paise": rupees_to_paise(100000),
+    "goal_days": 365,
+}
 
-def seed_default_buckets(db: Session, user_id: str) -> list[Bucket]:
-    """Create starter allocation buckets once for a user if they have none."""
+
+def seed_default_buckets(
+    db: Session, user_id: str, include_sample_goal: bool = False
+) -> list[Bucket]:
+    """Create generic starter allocation buckets once for a user if they have none."""
     count = db.scalar(select(func.count(Bucket.id)).where(Bucket.user_id == user_id))
     if count and count > 0:
         return list(
@@ -83,9 +86,19 @@ def seed_default_buckets(db: Session, user_id: str) -> list[Bucket]:
             ).all()
         )
 
+    templates = [dict(item) for item in DEFAULT_BUCKETS]
+    if include_sample_goal:
+        # Keep total default_split_pct = 100% when the sample 15% goal is included for tests
+        for item in templates:
+            if item["slug"] == "normal-expense":
+                item["default_split_pct"] = 25.0
+            elif item["slug"] == "savings":
+                item["default_split_pct"] = 15.0
+        templates.append(dict(SAMPLE_GOAL_BUCKET))
+
     today = date.today()
     created: list[Bucket] = []
-    for item in DEFAULT_BUCKETS:
+    for item in templates:
         goal_deadline = (
             today + timedelta(days=item["goal_days"])
             if item["goal_days"] is not None

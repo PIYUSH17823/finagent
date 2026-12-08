@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -135,3 +135,30 @@ def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
         email=current_user.email,
         full_name=current_user.full_name,
     )
+
+
+@router.post("/reset-data")
+def reset_my_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """Delete all financial data for the current user and restore clean ₹0 generic buckets."""
+    for model in (
+        PatternMemory,
+        CheckInLog,
+        ReminderPreference,
+        PendingOverflow,
+        LedgerEntry,
+        CashLedgerEntry,
+        Expense,
+        CashLot,
+        IncomeEvent,
+        Bucket,
+    ):
+        db.execute(delete(model).where(model.user_id == current_user.id))
+    db.commit()
+    seed_default_buckets(db, current_user.id, include_sample_goal=False)
+    return {
+        "status": "RESET",
+        "message": "Cleared all transactions, cash lots, goals, and memories. Started fresh with ₹0 generic buckets.",
+    }

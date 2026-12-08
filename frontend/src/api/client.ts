@@ -72,6 +72,11 @@ export const api = {
 
   getMe: () => request<AuthUser>("/auth/me"),
 
+  resetMyData: () =>
+    request<{ status: string; message: string }>("/auth/reset-data", {
+      method: "POST",
+    }),
+
   getSummary: () => request<DashboardSummary>("/dashboard/summary"),
 
   getAnalytics: (days = 14) =>

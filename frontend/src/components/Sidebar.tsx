@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   ArrowLeftRight,
   Bot,
@@ -7,6 +8,7 @@ import {
   LogOut,
   PlusCircle,
   ReceiptText,
+  RotateCcw,
   Smartphone,
   Sparkles,
 } from "lucide-react";
@@ -21,6 +23,7 @@ interface SidebarProps {
   onOpenNewBucket: () => void;
   onSwitchToPhone: () => void;
   onLogout: () => void;
+  onResetData: () => Promise<void>;
   pendingCount: number;
 }
 
@@ -31,8 +34,10 @@ export function Sidebar({
   onOpenNewBucket,
   onSwitchToPhone,
   onLogout,
+  onResetData,
   pendingCount,
 }: SidebarProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "agent", label: "J.A.R.V.I.S Voice & Chat", icon: Bot },
@@ -120,14 +125,39 @@ export function Sidebar({
         <div style={{ color: "#7c2d12", marginTop: 2, fontSize: 11.5, wordBreak: "break-all" }}>
           {user.email}
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ width: "100%", marginTop: 10, padding: "7px 10px", fontSize: 12 }}
-          onClick={onLogout}
-        >
-          <LogOut size={13} /> Sign Out
-        </button>
+        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ flex: 1, padding: "7px 8px", fontSize: 12 }}
+            onClick={onLogout}
+          >
+            <LogOut size={13} /> Sign Out
+          </button>
+          {!confirmReset ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: "7px 9px", fontSize: 12, color: "#be123c" }}
+              title="Reset all my data to ₹0"
+              onClick={() => setConfirmReset(true)}
+            >
+              <RotateCcw size={13} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ padding: "7px 9px", fontSize: 11.5 }}
+              onClick={async () => {
+                setConfirmReset(false);
+                await onResetData();
+              }}
+            >
+              Wipe ₹0?
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

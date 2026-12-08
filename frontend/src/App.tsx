@@ -128,6 +128,16 @@ export default function App() {
     setReminder(null);
   }
 
+  async function handleResetData() {
+    try {
+      const res = await api.resetMyData();
+      notify("info", res.message);
+      await refreshAll();
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not reset account data.");
+    }
+  }
+
   async function handleChangeAnalyticsDays(nextDays: number) {
     setAnalyticsDays(nextDays);
     try {
@@ -411,6 +421,7 @@ export default function App() {
             onOpenNewBucket={() => openNewBucket("flexible")}
             onSwitchToPhone={() => setOverride("phone")}
             onLogout={handleLogout}
+            onResetData={handleResetData}
             pendingCount={summary.pending_overflows.length}
           />
 
